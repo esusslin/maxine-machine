@@ -5,12 +5,15 @@ Input: candidate legs from any sport (one row per book per line), with
   and optionally p_market, p_model, trusted (calibration bucket proven on graded history).
 Rules (docs: nba-model/docs/BIG_PARLAY_PLAN.md):
   1. Markets: moneyline and spread / puck line, including alternate lines (setting KINDS).
-  2. A leg qualifies if: its bucket is trusted, p_use >= MIN_P, it is priced at every chosen book,
+  2. A leg qualifies if: its bucket is trusted, p_use >= the minimum for its market (MIN_P, per market),
+     it is priced at every chosen book,
      and its value p_use x price - 1 >= -VALUE_TOL at the best-paying chosen book.
   3. At most one leg per game (a team's moneyline and alternate spread move together).
   4. For each size 5..12: the parlay with the highest chance to hit (product of p_use) whose price
      reaches MIN_PAYOUT at EVERY chosen book. Exact dynamic programme over games, prices bucketed in log space.
   5. Recommended = the smallest size that reaches the payout (fewest legs = highest chance to hit).
+  6. Two styles side by side (build_styles): "safest" (every market at 75%+: in the NHL that is mostly
+     padded puck lines) and "mixed" (moneylines from 60%+, spreads 75%+).
   Users can exclude legs or games and lock legs; locked legs are always included.
 """
 from __future__ import annotations
@@ -21,7 +24,11 @@ import pandas as pd
 
 KINDS = ("moneyline", "puck line", "spread")
 BOOKS = ("draftkings",)
-MIN_P = 0.75
+MIN_P = 0.75                                   # one number, or {kind: minimum}
+STYLES = {
+    "safest": {"moneyline": 0.75, "puck line": 0.75, "spread": 0.75},
+    "mixed": {"moneyline": 0.60, "puck line": 0.75, "spread": 0.75},
+}
 VALUE_TOL = 0.0
 MIN_PAYOUT = 600          # American odds, e.g. +600
 SIZES = range(5, 13)
@@ -36,7 +43,11 @@ def decimal_to_american(d: float) -> int:
     return round((d - 1) * 100) if d >= 2 else round(-100 / (d - 1))
 
 
-def qualifying(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float = MIN_P,
+def _min_for(min_p, kind: str) -> float:
+    return float(min_p.get(kind, 1.01)) if isinstance(min_p, dict) else float(min_p)
+
+
+def qualifying(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float | dict = MIN_P,
                value_tol: float = VALUE_TOL, exclude: set | None = None, locks: set | None = None) -> pd.DataFrame:
     """One row per (game, selection) priced at every chosen book, with per-book prices, that passes the rules."""
     if legs is None or legs.empty:
@@ -61,7 +72,7 @@ def qualifying(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float = MIN_
         prices = tuple(float(by_book[b].price) for b in books)
         p = float(r0.p_use)
         value = p * max(prices) - 1
-        if (sport, gid, sel) not in locks and (p < min_p or value < -value_tol):
+        if (sport, gid, sel) not in locks and (p < _min_for(min_p, r0.kind) or value < -value_tol):
             continue                                   # a locked leg is kept whatever its chance or value
         rows.append({"sport": sport, "game_id": gid, "selection": sel, "home": r0.home, "away": r0.away,
                      "start_utc": r0.start_utc, "kind": r0.kind, "line": float(r0.line), "p_use": p,
@@ -79,7 +90,7 @@ def _pareto(cands: list[dict]) -> list[dict]:
     return keep
 
 
-def build(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float = MIN_P, value_tol: float = VALUE_TOL,
+def build(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float | dict = MIN_P, value_tol: float = VALUE_TOL,
           min_payout: int = MIN_PAYOUT, sizes=SIZES, exclude: set | None = None,
           locks: set | None = None) -> dict:
     """{"qualifying": n, "parlays": [one per size], "recommended": size or None, "reason": str}."""
@@ -148,3 +159,8 @@ def build(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float = MIN_P, va
     for p in parlays:
         p["recommended"] = p["size"] == rec
     return {"qualifying": n_games, "parlays": parlays, "recommended": rec, "reason": ""}
+
+
+def build_styles(legs: pd.DataFrame, styles: dict = STYLES, **kw) -> dict:
+    """{style name: build(...)} for each style, e.g. "safest" and "mixed", with the same books, payout, locks."""
+    return {name: build(legs, min_p=mins, **kw) for name, mins in styles.items()}

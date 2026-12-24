@@ -2,7 +2,10 @@
 
 Input: one row per graded leg with sport, market, line, p (the probability we WOULD have used, walk-forward
 only), won (1/0). Bucket = sport x market x line x probability range (BIN_WIDTH wide).
-Trusted if: n >= MIN_N, |hit - mean_p| <= MAX_GAP, and within Z standard errors (sqrt(p(1-p)/n)).
+Trusted if: n >= MIN_N and MIN_GAP <= hit - mean_p <= MAX_GAP.
+  Asymmetric on purpose: overconfidence (hit below stated) compounds across parlay legs, so at most 2 points;
+  underconfidence costs only missed value, so up to 4. A standard-error test is NOT used for trust: with
+  thousands of legs it flags gaps under a point. se is still reported so small buckets can be read honestly.
 Untrusted buckets fall back to the market's fair chance (apply()).
 """
 from __future__ import annotations
@@ -13,8 +16,8 @@ import pandas as pd
 
 BIN_WIDTH = 0.05
 MIN_N = 200
-MAX_GAP = 0.03
-Z = 2.0
+MIN_GAP = -0.02
+MAX_GAP = 0.04
 
 
 def _bin(p: pd.Series) -> pd.Series:
@@ -30,7 +33,7 @@ def buckets(graded: pd.DataFrame) -> pd.DataFrame:
     out["p_hi"] = (out["p_lo"] + BIN_WIDTH).round(2)
     out["gap"] = out["hit"] - out["mean_p"]
     out["se"] = [math.sqrt(max(m * (1 - m), 1e-9) / n) for m, n in zip(out["mean_p"], out["n"])]
-    out["trusted"] = (out["n"] >= MIN_N) & (out["gap"].abs() <= MAX_GAP) & (out["gap"].abs() <= Z * out["se"])
+    out["trusted"] = (out["n"] >= MIN_N) & (out["gap"] >= MIN_GAP) & (out["gap"] <= MAX_GAP)
     return out[["sport", "market", "line", "p_lo", "p_hi", "n", "mean_p", "hit", "gap", "se", "trusted"]]
 
 

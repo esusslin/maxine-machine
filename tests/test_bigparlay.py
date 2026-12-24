@@ -105,3 +105,14 @@ def test_legs_table_write_replace_history_and_prices():
     upd = pd.DataFrame([{"sport": "NBA", "game_id": "0", "selection": "T0 ML", "book": "draftkings", "price": 2.5}])
     lt.update_prices(con, upd)
     assert con.execute("SELECT price FROM legs WHERE selection='T0 ML' AND book='draftkings'").fetchone()[0] == 2.5
+
+
+def test_per_market_minimums_and_styles():
+    legs = _legs(10)                               # moneylines 0.62-0.80, puck lines 0.80-0.90
+    only_pl = bp.build(legs, min_p={"moneyline": 0.95, "puck line": 0.75}, min_payout=300)
+    assert all(l["kind"] == "puck line" for p in only_pl["parlays"] for l in p["legs"])
+    styles = bp.build_styles(legs, min_payout=300, books=("draftkings", "bovada"))
+    assert set(styles) == {"safest", "mixed"}
+    mixed_q = bp.qualifying(legs, ("draftkings", "bovada"), min_p=bp.STYLES["mixed"])
+    safe_q = bp.qualifying(legs, ("draftkings", "bovada"), min_p=bp.STYLES["safest"])
+    assert (mixed_q.kind == "moneyline").sum() > (safe_q.kind == "moneyline").sum()
