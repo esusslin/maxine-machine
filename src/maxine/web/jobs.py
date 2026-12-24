@@ -69,10 +69,15 @@ def results_and_grade() -> None:
         try:
             status = picks.catch_up(con)
             graded = paper.grade(con)
+            try:
+                from maxine import bigparlay_live
+                big_graded = bigparlay_live.grade(con)
+            except Exception as e:  # noqa: BLE001 — never break the nightly grading
+                big_graded = f"{type(e).__name__}: {e}"
         finally:
             con.close()
         ctx["rows_affected"] = graded
-        ctx["note"] = json.dumps({"catch_up": status, "graded": graded})
+        ctx["note"] = json.dumps({"catch_up": status, "graded": graded, "big_parlays_graded": big_graded})
 
 
 def run_picks() -> dict:
@@ -97,12 +102,40 @@ def run_picks() -> dict:
         set_kv("ladder", json.dumps(r.get("ladder") or {"options": []}, default=_clean))
         if r.get("ladder_state"):
             set_kv("ladder_state", json.dumps(r["ladder_state"], default=_clean))
+            _big_parlay_quiet(r["ladder_state"])
         if r.get("credits_remaining") is not None:
             set_kv("odds_credits_remaining", str(r["credits_remaining"]))
         stored = paper.store_picks(r["picks"]) if not r["picks"].empty else 0
         ctx["rows_affected"] = stored
         ctx["note"] = json.dumps({"board": len(records), "new_picks": stored})
         return {"board": len(records), "new_picks": stored}
+
+
+def _big_parlay_quiet(state: dict) -> None:
+    """Rebuild the Big Parlay after new lines; never breaks the job that called it."""
+    try:
+        build_big_parlay(state)
+    except Exception as e:  # noqa: BLE001
+        log.warning("big parlay build failed: %s", e)
+
+
+def build_big_parlay(state: dict | None = None) -> dict:
+    """Today's NHL legs -> legs table -> Safest / Mixed with default settings -> kv "bigparlay"; records each
+    style's recommended parlay once per day (first build wins). Paper only, no odds credits."""
+    from maxine import bigparlay_live
+    from maxine.web.appdb import get_kv
+    with job_run("big_parlay") as ctx:
+        if state is None:
+            row = get_kv("ladder_state")
+            if not row:
+                raise RuntimeError("no lines yet: run the full formula first")
+            state = json.loads(row["value"])
+        out = bigparlay_live.build(state, write_legs=True)
+        recorded = bigparlay_live.record_daily(out)
+        set_kv("bigparlay", json.dumps(out, default=_clean))
+        ctx["note"] = json.dumps({s: len(v.get("parlays", [])) for s, v in out.get("styles", {}).items()}
+                                 | {"recorded": recorded})
+        return out
 
 
 def refresh_ladder() -> dict:
@@ -118,6 +151,7 @@ def refresh_ladder() -> dict:
         state["alt_path"] = out.pop("alt_path", None) or state.get("alt_path")
         set_kv("ladder_state", json.dumps(state, default=_clean))
         set_kv("ladder", json.dumps(out, default=_clean))
+        _big_parlay_quiet(state)
         if credits is not None:
             set_kv("odds_credits_remaining", str(credits))
         ctx["note"] = json.dumps({"options": len(out["options"]), "games": out["games"], "priced_at": out["priced_at"]})

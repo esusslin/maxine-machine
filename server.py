@@ -49,6 +49,7 @@ MANUAL = {
     "closes": lambda: jobs.capture_closes(force=True),
     "evaluate": jobs.evaluate_season,
     "ladder": jobs.refresh_ladder,
+    "bigparlay": jobs.build_big_parlay,
     "results": jobs.results_and_grade,
     "bootstrap": jobs.bootstrap,
 }
@@ -351,6 +352,33 @@ def ladder_parlays(user: dict = Depends(auth.current_user)) -> dict:
     data = json.loads(row["value"]) if row else {"options": []}
     data["updated_at"] = row["updated_at"] if row else None
     return data
+
+
+@app.get("/api/bigparlay")
+def big_parlay(user: dict = Depends(auth.current_user)) -> dict:
+    from maxine import bigparlay_live
+    row = get_kv("bigparlay")
+    data = json.loads(row["value"]) if row else {"styles": {}}
+    data["updated_at"] = row["updated_at"] if row else None
+    data["paper"] = bigparlay_live.summary()
+    return data
+
+
+@app.post("/api/bigparlay/custom")
+def big_parlay_custom(body: dict, user: dict = Depends(auth.current_user)) -> dict:
+    """Rebuild with your settings (books, min payout, removed games / legs, locked legs). Not recorded."""
+    from maxine import bigparlay_live
+    row = get_kv("ladder_state")
+    if not row:
+        raise HTTPException(409, "no lines yet: run the full formula first")
+    books = [b for b in (body.get("books") or ["draftkings"]) if b in ("draftkings", "bovada")] or ["draftkings"]
+    try:
+        min_payout = int(body.get("min_payout") or 600)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "min_payout must be a number like 600")
+    out = bigparlay_live.build(json.loads(row["value"]), books=books, min_payout=max(100, min_payout),
+                               exclude=body.get("exclude") or [], locks=body.get("locks") or [])
+    return json.loads(json.dumps(out, default=jobs._clean))
 
 
 @app.get("/api/paper")

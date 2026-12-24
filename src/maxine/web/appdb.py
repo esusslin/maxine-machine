@@ -209,6 +209,17 @@ MIGRATIONS: list[tuple[int, str]] = [
     ALTER TABLE invites ADD COLUMN name TEXT;
     ALTER TABLE invites ADD COLUMN phone TEXT;
     """),
+    (5, """
+    -- Big Parlay paper record: the recommended parlay per style, recorded once per day by the first build
+    CREATE TABLE IF NOT EXISTS big_parlays (
+        day        TEXT NOT NULL,
+        style      TEXT NOT NULL,
+        size       INTEGER, min_payout INTEGER, books TEXT,
+        p_hit      REAL, prices TEXT, legs TEXT, built_at TEXT,
+        result     TEXT, leg_results TEXT, graded_at TEXT,
+        PRIMARY KEY (day, style)
+    );
+    """),
 ]
 
 

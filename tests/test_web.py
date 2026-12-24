@@ -95,3 +95,38 @@ def test_first_time_setup_from_main_url():
         assert r.status_code == 200 and r.json()["user"]["username"] == "maria.lopez"
         assert c.post("/api/auth/setup", json={"phone": "4155550000"}).json() == {"status": "has_account"}
         assert c.post("/api/auth/login", json={"username": "4155550000", "password": "mariapass1"}).status_code == 200
+
+
+def test_big_parlay_record_grade_and_endpoints():
+    from maxine import bigparlay_live
+    legs = [{"game_id": 901, "home": "TOR", "away": "MTL", "kind": "puck line", "selection": "MTL +2.5",
+             "start_utc": "2026-12-24T00:00:00Z", "sport": "NHL"},
+            {"game_id": 902, "home": "BOS", "away": "NYR", "kind": "moneyline", "selection": "BOS to win",
+             "start_utc": "2026-12-24T00:30:00Z", "sport": "NHL"}]
+    result = {"books": ["draftkings"], "min_payout": 600, "styles": {
+        "safest": {"parlays": [{"size": 2, "recommended": True, "p_hit": 0.6, "prices": {"draftkings": 650}, "legs": legs}]},
+        "mixed": {"parlays": []}}}
+    with TestClient(server.app) as c:
+        assert bigparlay_live.record_daily(result) == 1
+        assert bigparlay_live.record_daily(result) == 0            # first build of the day wins
+        con = duckdb.connect()
+        con.execute("CREATE TABLE games (game_id INTEGER, home_score INTEGER, away_score INTEGER)")
+        con.execute("INSERT INTO games VALUES (901, 4, 2)")         # MTL loses by 2: +2.5 covers
+        assert bigparlay_live.grade(con) == 0                       # game 902 not final yet
+        con.execute("INSERT INTO games VALUES (902, 3, 2)")         # BOS wins
+        assert bigparlay_live.grade(con) == 1
+        s = bigparlay_live.summary()
+        assert s["record"]["safest"]["won"] == 1 and s["record"]["safest"]["units"] == 6.5
+        tok = c.post("/api/auth/login", json={"username": "admin", "password": "adminpass1"}).json()["token"]
+        h = {"Authorization": f"Bearer {tok}"}
+        d = c.get("/api/bigparlay", headers=h).json()
+        assert d["paper"]["parlays"][0]["result"] == "W"
+        assert c.post("/api/bigparlay/custom", headers=h, json={}).status_code == 409   # no lines pulled yet
+
+
+def test_big_parlay_leg_won():
+    from maxine.bigparlay_live import leg_won
+    leg = {"home": "TOR", "away": "MTL", "kind": "puck line", "selection": "MTL +1.5"}
+    assert leg_won(leg, 3, 2) and not leg_won(leg, 4, 2)
+    assert leg_won({**leg, "kind": "moneyline", "selection": "TOR to win"}, 3, 2)
+    assert leg_won({**leg, "selection": "TOR -1.5"}, 4, 2) and not leg_won({**leg, "selection": "TOR -1.5"}, 3, 2)

@@ -421,6 +421,70 @@
     <p class="text-[11px] text-slate-500 pt-1">How it works: in any game pick a team, or Over or Under for the game total, then use − / + to move the line; + always adds cushion (team: −1.5 → to win → +1.5 → +2.5…; Over: 6.5 → 5.5 → 4.5…; Under: 5.5 → 6.5 → 7.5…). One leg per game: books price same-game combinations differently, so a team and a total from the same game can't be stacked here. Only lines both Bovada and DraftKings offer are listed. The parlay price is each book's prices multiplied; a book's number turns green inside −120 to −140. Each leg's chance blends the model with the market (puck line underdog 60% model, moneyline 40%, puck line favourite 25%, totals 20%); chance to hit multiplies the legs. Suggest padding picks the lines for your teams with the best chance that land inside −120 to −140 at both books. Suggestions below are the three most likely parlays inside the window at both books (they may include totals). Uses the last pulled prices; no credits.</p>
   </div>
 
+  <!-- ============ big parlay ============ -->
+  <div x-show="tab==='big'" class="px-4 space-y-2">
+    <p class="text-[11px] text-slate-500" x-text="bigMeta()"></p>
+    <div class="card p-3 space-y-2">
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <label>Books
+          <select x-model="bigCfg.books" @change="customBig()" class="ml-1 px-2 py-1 rounded bg-slate-800 border border-slate-700">
+            <option value="draftkings">DraftKings</option>
+            <option value="draftkings,bovada">DraftKings + Bovada</option>
+          </select></label>
+        <label>Pays at least +
+          <input type="number" step="50" min="100" x-model.number="bigCfg.min_payout" @change="customBig()"
+                 class="w-20 px-2 py-1 rounded bg-slate-800 border border-slate-700"></label>
+        <button x-show="bigEx.length||bigLocks.length||bigCustom" @click="resetBig()" class="px-2 py-1 rounded border border-slate-600">Reset</button>
+        <button x-show="user.role==='admin'" @click="runJob('bigparlay')" class="px-2 py-1 rounded border border-slate-600">Rebuild (Admin)</button>
+      </div>
+      <p class="text-[11px] text-slate-500" x-show="bigBusy">Building…</p>
+    </div>
+    <p class="text-sm text-slate-500 card p-4" x-show="bigView().reason" x-text="bigView().reason"></p>
+    <template x-for="[style, out] in Object.entries(bigView().styles||{})" :key="style">
+      <div class="card p-3">
+        <p class="text-sm font-semibold" x-text="(style==='safest'?'Safest':'Mixed')+' · '+out.qualifying+' games with a qualifying leg'"></p>
+        <p class="text-[11px] text-slate-500 mb-2" x-text="style==='safest'?'Every leg 75%+ (in the NHL: mostly padded puck lines).':'Moneylines from 60%+, spreads 75%+.'"></p>
+        <p class="text-[12px] text-slate-500" x-show="!(out.parlays||[]).length" x-text="out.reason"></p>
+        <template x-for="pl in (out.parlays||[])" :key="pl.size">
+          <div class="border-t border-slate-800 py-1">
+            <button class="w-full text-left flex justify-between text-[13px]" @click="bigOpen[style+pl.size]=!isOpen(style,pl)">
+              <span x-text="(pl.recommended?'★ ':'')+pl.size+' legs'"></span>
+              <span class="text-slate-300" x-text="Object.entries(pl.prices).map(([b,x])=>am(x)+' '+bookName(b).slice(0,3)).join(' / ')+' · hit '+pct(pl.p_hit,0)+' · value '+Object.values(pl.ev).map(v=>(v>=0?'+':'')+(v*100).toFixed(0)+'%').join(' / ')"></span>
+            </button>
+            <template x-if="isOpen(style,pl)">
+              <div class="mt-1">
+                <template x-for="l in pl.legs" :key="l.game_id">
+                  <div class="py-1 flex justify-between gap-2 items-start">
+                    <div class="text-[12px]">
+                      <span x-text="(l.locked?'🔒 ':'')+'['+l.sport+'] '+l.selection"></span>
+                      <span class="text-slate-500" x-text="' · '+l.away+' @ '+l.home+' '+when(l.start_utc)"></span>
+                      <p class="text-[11px] text-slate-500" x-text="'chance '+pct(l.p_use,0)+' · value '+(l.value>=0?'+':'')+(l.value*100).toFixed(1)+'%'+(l.bucket_n?(' · track record: '+l.bucket_n.toLocaleString()+' graded, '+pct(l.bucket_hit,0)+' hit'):'')"></p>
+                    </div>
+                    <div class="text-right whitespace-nowrap">
+                      <p class="text-[11px] text-slate-400" x-text="Object.entries(l.prices).map(([b,x])=>am(x)).join(' / ')"></p>
+                      <button class="text-[11px] text-slate-400 underline mr-2" @click="toggleLock(l)" x-text="l.locked?'unlock':'lock'"></button>
+                      <button class="text-[11px] text-red-400 underline" @click="removeGame(l)">✕ remove</button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+    </template>
+    <div class="card p-3 text-[12px]" x-show="(big.paper?.parlays||[]).length">
+      <p class="text-sm font-semibold mb-1">Paper record (★ parlay of each style, recorded at the first build of the day)</p>
+      <template x-for="[style, r] in Object.entries(big.paper?.record||{})" :key="style">
+        <p class="text-slate-400" x-text="(style==='safest'?'Safest':'Mixed')+': '+r.won+' won of '+r.parlays+' (expected '+r.expected_won+') · '+(r.units>=0?'+':'')+r.units+' units · '+r.open+' open'"></p>
+      </template>
+      <template x-for="r in (big.paper?.parlays||[]).slice(0,14)" :key="r.day+r.style">
+        <p class="text-slate-500" x-text="r.day+' '+r.style+' '+r.size+' legs '+Object.values(r.prices).map(am).join(' / ')+' hit '+pct(r.p_hit,0)+' → '+(r.result||'open')"></p>
+      </template>
+    </div>
+    <p class="text-[11px] text-slate-500 pt-1">How it's built: moneylines and puck lines (alternates included), no totals. A leg qualifies only if its kind of leg has proven its stated chance on 3.5 seasons of graded games (within 2 points), meets the style's minimum chance, and pays more than its chance needs at the chosen book. One leg per game. For each size, the most likely combination that pays at least your payout at every chosen book; ★ = the fewest legs that get there. Remove a game or lock a leg to rebuild. Paper only.</p>
+  </div>
+
   <!-- ============ model ============ -->
   <div x-show="tab==='model'" class="px-4 space-y-3 text-[13px] leading-relaxed">
     <div class="card p-4">
@@ -514,6 +578,7 @@
         <button @click="runJob('results')" class="py-2 rounded border border-slate-600 text-xs">Results + grade</button>
         <button @click="runJob('evaluate')" class="py-2 rounded border border-slate-600 text-xs">Evaluate season</button>
         <button @click="runJob('ladder')" class="py-2 rounded border border-slate-600 text-xs">Refresh Ladder prices</button>
+        <button @click="runJob('bigparlay')" class="py-2 rounded border border-slate-600 text-xs" title="Rebuilds the Big Parlay from the last pulled lines. No odds credits.">Build Big Parlay</button>
       </div>
       <p class="text-xs text-slate-400 mt-3" x-text="jobMsg"></p>
     </div>
@@ -597,13 +662,13 @@ function algo(){return{
   newInv:{name:'',phone:''}, lastInvite:null, members:[], setup:false, setupPhone:'', setupMsg:'',
   resetToken:'', resetValid:false, resetReason:'', forgot:false, forgotId:'', forgotMsg:'',
   profilePhone:'', profileMsg:'', account:false, showGlossary:false,
-  board:{records:[]}, algo:{}, paper:[], paperRec:{}, paperByLine:{}, paperByMarket:{}, showUnproven:false, parlays:{}, ladder:{}, ladderBusy:false, lines:{games:[]}, slip:{}, myBusy:false, myMsg:'', evaluation:{}, model:{}, status:{}, invites:[], jobMsg:'',
+  board:{records:[]}, algo:{}, paper:[], paperRec:{}, paperByLine:{}, paperByMarket:{}, showUnproven:false, parlays:{}, ladder:{}, ladderBusy:false, lines:{games:[]}, slip:{}, big:{}, bigCustom:null, bigCfg:{books:'draftkings',min_payout:600}, bigEx:[], bigLocks:[], bigBusy:false, bigOpen:{}, myBusy:false, myMsg:'', evaluation:{}, model:{}, status:{}, invites:[], jobMsg:'',
 
-  tabs(){ const t=[{key:'board',label:'Board'},{key:'picks',label:'Picks'},{key:'parlays',label:'Parlays'},{key:'ladder',label:'Ladder'},{key:'model',label:'Model'}];
+  tabs(){ const t=[{key:'board',label:'Board'},{key:'picks',label:'Picks'},{key:'parlays',label:'Parlays'},{key:'ladder',label:'Ladder'},{key:'big',label:'Big Parlay'},{key:'model',label:'Model'}];
           if(this.user.role==='admin') t.push({key:'admin',label:'Admin'}); return t },
-  tabTitle(){ return {board:'Board',picks:'Paper picks',parlays:'Parlays',ladder:'Ladder',model:'Model',admin:'Admin'}[this.tab] },
+  tabTitle(){ return {board:'Board',picks:'Paper picks',parlays:'Parlays',ladder:'Ladder',big:'Big Parlay',model:'Model',admin:'Admin'}[this.tab] },
   subtitle(){ return {board:'Today\'s games, model vs market at 2 PM PT',picks:'Game-day picks, graded against the close',parlays:'Best chance to hit, 3 to 8 legs',
-    ladder:'Build a parlay: pick teams, move their lines, see both books',model:'Backtest and CLV scorecard',admin:'Jobs, credits, invites'}[this.tab] },
+    ladder:'Build a parlay: pick teams, move their lines, see both books',big:'5 to 12 legs, proven legs only, paper tracked',model:'Backtest and CLV scorecard',admin:'Jobs, credits, invites'}[this.tab] },
   glossary(){
     if(this.tab==='board') return [
       {term:'model / market',def:'Probability of the listed selection. Market is the median across books with the bookmaker margin removed.'},
@@ -693,6 +758,7 @@ function algo(){return{
     if(this.tab==='picks'){ this.evaluation=await this.get('/api/evaluation'); const d=await this.get('/api/paper'); this.paper=d.picks||[]; this.paperRec=d.record||{}; this.paperByLine=d.by_line||{}; this.paperByMarket=d.by_market||{} }
     if(this.tab==='parlays') this.parlays=await this.get('/api/parlays');
     if(this.tab==='ladder'){ this.ladder=await this.get('/api/ladder'); this.lines=await this.get('/api/ladder/lines') }
+    if(this.tab==='big') this.big=await this.get('/api/bigparlay');
     if(this.tab==='model'){ this.model=await this.get('/api/model'); this.algo=await this.get('/api/algorithm') }
     if(this.tab==='admin'){ this.status=await this.get('/api/admin/status'); this.invites=(await this.get('/api/admin/invites')).invites||[]; this.members=(await this.get('/api/admin/users')).users||[] }
     this.fresh=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
@@ -853,6 +919,23 @@ function algo(){return{
     return out;
   },
   marketLabel(m){ return {h2h:'Moneyline',totals:'Total',spreads:'Puck line',reg3:'Regulation'}[m]||m },
+  am(x){ return x==null?'—':(x>0?'+'+x:''+x) },
+  bigView(){ return this.bigCustom || this.big || {} },
+  bigMeta(){ const v=this.bigView(); if(!v.priced_at && !this.big.updated_at) return 'Built with the 2:00 PM run (or Admin → Build Big Parlay).';
+    return (this.bigCustom?'Your settings':'Default settings (DraftKings, +600)')+(v.priced_at?' · prices as of '+new Date(v.priced_at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+' ('+this.ago(v.priced_at)+')':'') },
+  isOpen(style,pl){ const k=style+pl.size; return k in this.bigOpen ? this.bigOpen[k] : !!pl.recommended },
+  async customBig(){
+    this.bigBusy=true;
+    const r=await fetch('/api/bigparlay/custom',{method:'POST',headers:this.hdr(),body:JSON.stringify({
+      books:this.bigCfg.books.split(','), min_payout:this.bigCfg.min_payout, exclude:this.bigEx, locks:this.bigLocks})});
+    const d=await r.json(); this.bigBusy=false;
+    this.bigCustom = r.ok ? d : {styles:{}, reason:d.detail||'build failed'};
+  },
+  removeGame(l){ this.bigEx=[...this.bigEx,[l.sport,l.game_id]]; this.bigLocks=this.bigLocks.filter(x=>!(x[0]===l.sport&&x[1]===l.game_id)); this.customBig() },
+  toggleLock(l){ const k=[l.sport,l.game_id,l.selection];
+    this.bigLocks = l.locked ? this.bigLocks.filter(x=>x.join('|')!==k.join('|')) : [...this.bigLocks.filter(x=>!(x[0]===l.sport&&x[1]===l.game_id)),k];
+    this.customBig() },
+  resetBig(){ this.bigEx=[]; this.bigLocks=[]; this.bigCfg={books:'draftkings',min_payout:600}; this.bigCustom=null },
   pct(x,d=1){ return x==null?'—':(x*100).toFixed(d)+'%' },
   dec(x){ return x==null?'—':Number(x).toFixed(2) },
   american(x){ if(!x) return '—'; return x>=2 ? '+'+Math.round((x-1)*100) : '-'+Math.round(100/(x-1)) },

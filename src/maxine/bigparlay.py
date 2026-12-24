@@ -76,7 +76,8 @@ def qualifying(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float | dict
             continue                                   # a locked leg is kept whatever its chance or value
         rows.append({"sport": sport, "game_id": gid, "selection": sel, "home": r0.home, "away": r0.away,
                      "start_utc": r0.start_utc, "kind": r0.kind, "line": float(r0.line), "p_use": p,
-                     "p_market": float(getattr(r0, "p_market", float("nan"))), "prices": prices, "value": value})
+                     "p_market": float(getattr(r0, "p_market", float("nan"))), "prices": prices, "value": value,
+                     "bucket_n": getattr(r0, "bucket_n", None), "bucket_hit": getattr(r0, "bucket_hit", None)})
     return pd.DataFrame(rows)
 
 
@@ -145,7 +146,9 @@ def build(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float | dict = MI
             "sports": sorted({l["sport"] for l in legs_n}),
             "legs": [{"sport": l["sport"], "game_id": l["game_id"], "home": l["home"], "away": l["away"],
                       "start_utc": str(l["start_utc"]), "kind": l["kind"], "selection": l["selection"],
-                      "p_use": l["p_use"], "value": l["value"],
+                      "p_use": l["p_use"], "value": l["value"], "line": l["line"],
+                      "bucket_n": None if pd.isna(l.get("bucket_n")) else int(l["bucket_n"]),
+                      "bucket_hit": None if pd.isna(l.get("bucket_hit")) else float(l["bucket_hit"]),
                       "locked": (l["sport"], l["game_id"], l["selection"]) in locks,
                       "prices": {b: decimal_to_american(x) for b, x in zip(books, l["prices"])}}
                      for l in sorted(legs_n, key=lambda l: str(l["start_utc"]))],

@@ -43,10 +43,13 @@ def lookup(table: pd.DataFrame, sport: str, market: str, line: float, p: float) 
     return None if m.empty else m.iloc[0].to_dict()
 
 
-def apply(table: pd.DataFrame, legs: pd.DataFrame, market_col: str = "kind", fair_col: str = "p_market") -> pd.DataFrame:
-    """Adds bucket stats and `trusted`; untrusted or unknown buckets use the market's fair chance as p_use."""
+def apply(table: pd.DataFrame, legs: pd.DataFrame, market_col: str = "kind", fair_col: str = "p_market",
+          bin_col: str = "p_use") -> pd.DataFrame:
+    """Adds bucket stats and `trusted`; untrusted or unknown buckets use the market's fair chance as p_use.
+    bin_col: which chance picks the bucket. Use the model's calibrated chance (p_model) when the table was
+    built from model chances (the NHL replay)."""
     legs = legs.copy()
-    legs["p_lo"] = _bin(legs["p_use"])
+    legs["p_lo"] = _bin(legs[bin_col])
     t = table.rename(columns={"market": market_col})
     legs = legs.merge(t[["sport", market_col, "line", "p_lo", "n", "hit", "trusted"]],
                       on=["sport", market_col, "line", "p_lo"], how="left")
