@@ -14,6 +14,8 @@
    each; exact search with pruning.
 5. Options 1-3: the highest chance to hit, each on a different set of games, with the price at both books.
 At a near-fixed price, the highest chance to hit is also the best value.
+Since 2026-12-24 the three suggestions use moneylines and puck lines only (no totals) from proven calibration
+buckets (picks.ladder_refresh applies reports/calibration_nhl.csv). The My teams playground is unchanged.
 """
 from __future__ import annotations
 
@@ -34,6 +36,7 @@ TARGET_SHORT = -140     # shortest combined price allowed (American)
 TARGET_LONG = -120      # longest combined price allowed
 SIZES = (2, 3, 4, 5)
 OPTIONS = 3
+SUGGEST_KINDS = ("moneyline", "puck line")
 
 
 def american_to_decimal(a: float) -> float:
@@ -149,6 +152,11 @@ def search(legs_df: pd.DataFrame, bet_books=BET_BOOKS, short: int = TARGET_SHORT
     """Top `options` parlays (each on a different set of games) whose combined price is inside the window at
     EVERY book in `bet_books`, ranked by chance to hit. Exact search with branch-and-bound pruning."""
     if legs_df is None or legs_df.empty:
+        return []
+    legs_df = legs_df[legs_df["kind"].isin(SUGGEST_KINDS)]
+    if "trusted" in legs_df:
+        legs_df = legs_df[legs_df["trusted"].astype(bool)]
+    if legs_df.empty:
         return []
     books = tuple(bet_books)
     lo, hi = american_to_decimal(short), american_to_decimal(long)      # e.g. 1.714 .. 1.833

@@ -11,6 +11,9 @@
    Chance to hit = product of the leg chances (games are independent).
 6. Price: every book that offers all N legs at the same lines; the one with the highest combined price.
    If no single book has all legs, the product of the best price per leg is shown instead (marked mixed).
+7. Since 2026-12-24: no totals (the model has no skill on totals: log loss equal to the league base rate,
+   docs/experiments.md 12), and only legs whose calibration bucket is proven on graded history
+   (reports/calibration_nhl.csv: 200+ legs, at most 2 points overconfident).
 """
 from __future__ import annotations
 
@@ -18,10 +21,13 @@ import math
 
 import pandas as pd
 
+from maxine import calibration
 from maxine.blend import blend
 
 SIZES = range(3, 9)
 MIN_LEGS_SMALL_SLATE = 2      # with only 2 qualifying games, still show the 2-leg parlay
+MARKETS = ("h2h", "spreads")  # no totals
+CAL_MARKET = {"h2h": "moneyline", "spreads": "puck line"}
 
 
 def _label(market: str, side: str, home: str, away: str, line: float) -> str:
@@ -32,14 +38,19 @@ def _label(market: str, side: str, home: str, away: str, line: float) -> str:
     return f"{'Over' if side == 'a' else 'Under'} {line:g}"
 
 
-def candidate_legs(inputs: list[dict]) -> pd.DataFrame:
-    """inputs: game_id, home, away, start_utc, market, line, p_a (model), p_mkt_a (no-vig market)."""
+def candidate_legs(inputs: list[dict], cal_table: pd.DataFrame | None = None) -> pd.DataFrame:
+    """inputs: game_id, home, away, start_utc, market, line, p_a (model), p_mkt_a (no-vig market).
+    Totals are skipped; with a calibration table, legs from unproven buckets are skipped."""
     rows = []
     for x in inputs:
+        if x["market"] not in MARKETS:
+            continue
         for side in ("a", "b"):
             pm = x["p_a"] if side == "a" else 1 - x["p_a"]
             pk = x["p_mkt_a"] if side == "a" else 1 - x["p_mkt_a"]
             team_line = (x["line"] if side == "a" else -x["line"]) if x["market"] == "spreads" else 0.0
+            if not calibration.trusted(cal_table, "NHL", CAL_MARKET[x["market"]], float(team_line), pm):
+                continue
             rows.append({**{k: x[k] for k in ("game_id", "home", "away", "start_utc", "market", "line")},
                          "side": side, "p_model": pm, "p_market": pk,
                          "p_blend": blend(pm, pk, x["market"], team_line),
@@ -63,15 +74,15 @@ def _book_price(books: pd.DataFrame, leg) -> pd.Series:
     return m.groupby("book")["a" if leg.side == "a" else "b"].max()
 
 
-def diagnose(inputs: list[dict]) -> dict:
+def diagnose(inputs: list[dict], cal_table: pd.DataFrame | None = None) -> dict:
     """Why a slate gives few or no parlays: games priced vs games with a qualifying leg."""
-    legs = candidate_legs(inputs) if inputs else pd.DataFrame()
-    return {"games_priced": int(legs["game_id"].nunique()) if len(legs) else 0,
+    legs = candidate_legs(inputs, cal_table) if inputs else pd.DataFrame()
+    return {"games_priced": len({x["game_id"] for x in inputs}) if inputs else 0,
             "games_qualifying": int(len(best_leg_per_game(legs))) if len(legs) else 0}
 
 
-def build(inputs: list[dict], books: pd.DataFrame) -> list[dict]:
-    legs = best_leg_per_game(candidate_legs(inputs))
+def build(inputs: list[dict], books: pd.DataFrame, cal_table: pd.DataFrame | None = None) -> list[dict]:
+    legs = best_leg_per_game(candidate_legs(inputs, cal_table))
     out = []
     if legs.empty:
         return out

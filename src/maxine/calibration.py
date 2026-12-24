@@ -20,6 +20,29 @@ MIN_GAP = -0.02
 MAX_GAP = 0.04
 
 
+def load_nhl() -> pd.DataFrame | None:
+    """The NHL bucket table: a newer one stored in the app (kv "calibration_nhl") or reports/calibration_nhl.csv."""
+    try:
+        from io import StringIO
+        from maxine.web.appdb import get_kv
+        row = get_kv("calibration_nhl")
+        if row:
+            return pd.read_json(StringIO(row["value"]))
+    except Exception:  # noqa: BLE001 — no app DB (CLI, tests): fall back to the file
+        pass
+    from pathlib import Path
+    f = Path(__file__).resolve().parents[2] / "reports" / "calibration_nhl.csv"
+    return pd.read_csv(f) if f.exists() else None
+
+
+def trusted(table: pd.DataFrame | None, sport: str, market: str, line: float, p: float) -> bool:
+    """Is this leg's bucket proven? No table at all = no filter (True)."""
+    if table is None:
+        return True
+    b = lookup(table, sport, market, line, p)
+    return bool(b and b["trusted"])
+
+
 def _bin(p: pd.Series) -> pd.Series:
     lo = (p // BIN_WIDTH) * BIN_WIDTH
     return lo.round(2)

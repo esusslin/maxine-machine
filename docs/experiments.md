@@ -200,3 +200,16 @@ Puck line underdog is the only type positive every season; totals swing the most
 are mostly within noise (±1-2 points), so the weights are a judgement, kept conservative (the market always
 has 40-80%): chance used = sigmoid(w·logit(model) + (1-w)·logit(market)), w = 0.60 puck line underdog,
 0.40 moneyline, 0.25 puck line favourite, 0.20 totals (`blend.py`). Picks on the Board are unchanged.
+
+## 12. Totals, goalies, in-season calibration, splits (2026-12-24)
+
+Walk-forward on 2023-24 to 2026-27 (2022-23 = calibration warm-up), from the warehouse copy.
+Code: `maxine.calibration_replay`; output `reports/calibration_nhl.csv`.
+
+| Test | Result | Decision |
+|---|---|---|
+| Totals | Calibrated (over 4.5 at 77.6% won 78.9%) but no skill: log loss 0.6845 / 0.6871 on 5.5 / 6.5 vs 0.6840 / 0.6880 for the league base rate | **Totals dropped** from Parlays, Ladder suggestions and Big Parlay (still on the Board; My teams unchanged) |
+| Confirmed starting goalie (box-score starter) vs expected | Chances move ~0.9 pts (2.5 on surprise starts); log loss 0.6676 -> 0.6673, nothing on surprise games | **Rejected**: no goalie re-price |
+| Per-line calibration refit with this season's games (3x weight, after 150 games) | Better in 4 of 4 seasons (log loss 0.4534 -> 0.4531); 80-85% bucket: said 82.5 / won 81.5 -> said 82.5 / won 82.4 | **Adopted** in `goals.line_calibrators` |
+| Moneyline splits: favourite/underdog, home/away, back-to-back, Oct-Dec vs Jan-Apr | Every split within 0.6 pts of stated | Nothing to fix or exploit |
+| Calibration buckets (moneyline + puck lines) | Puck lines +1.5 / +2.5 / +3.5 within 1-2 pts at 75%+; moneyline rarely 75%+ (65 legs in 3.5 seasons); moneyline 60-65% 2.3 pts overconfident | Parlays and Ladder suggestions use only proven buckets (200+ legs, at most 2 pts overconfident, at most 4 under) |

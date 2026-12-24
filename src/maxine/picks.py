@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from maxine import features, goalies, ladder, live_markets, parlays
+from maxine import calibration, features, goalies, ladder, live_markets, parlays
 from maxine.config import DATA_DIR
 from maxine.ingest import nhl, odds
 from maxine.models import goals, winprob, xg
@@ -225,8 +225,9 @@ def run(con, hours: int = 36, min_edge: dict | float | None = None, game_day: bo
         with open(log_dir / f"{date.today().isoformat()}.jsonl", "a") as fh:
             for rec in out.to_dict("records"):
                 fh.write(json.dumps(rec, default=str) + "\n")
-    parlay_list = parlays.build(leg_in, live_markets.book_rows(snap["path"]))
-    parlays_meta = {**parlays.diagnose(leg_in), "games_today": int(len(fx))}
+    cal_table = calibration.load_nhl()
+    parlay_list = parlays.build(leg_in, live_markets.book_rows(snap["path"]), cal_table)
+    parlays_meta = {**parlays.diagnose(leg_in, cal_table), "games_today": int(len(fx))}
     lad, lad_state = {"options": [], "legs": 0, "error": None}, None
     if ladder_feed:
         try:
@@ -276,7 +277,9 @@ def ladder_refresh(state: dict) -> dict:
     payload = json.loads(open(snap["path"]).read())
     lg = _ladder_legs(state, payload, fx)
     shared = lg[lg["shared"]] if len(lg) else lg
-    return {**base, "options": ladder.search(lg), "lines": int(len(lg)), "shared_lines": int(len(shared)),
+    table = calibration.load_nhl()
+    suggest = calibration.apply(table, lg.assign(sport="NHL"), bin_col="p_model") if len(lg) and table is not None else lg
+    return {**base, "options": ladder.search(suggest), "lines": int(len(lg)), "shared_lines": int(len(shared)),
             "books": sorted(lg["book"].unique().tolist()) if len(lg) else [],
             "games": int(lg["game_id"].nunique()) if len(lg) else 0,
             "priced_at": payload.get("taken_at"), "credits_remaining": snap["credits_remaining"],

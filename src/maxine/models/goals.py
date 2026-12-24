@@ -211,9 +211,10 @@ CAL_TOTAL_LINES = (5.5, 6.0, 6.5)
 CAL_SPREAD_LINES = (-1.5, 1.5)
 
 
-def _platt(p, y):
+def _platt(p, y, w=None):
     p = np.clip(np.asarray(p, dtype=float), 1e-6, 1 - 1e-6)
-    lr = LogisticRegression(C=1e6).fit(np.log(p / (1 - p)).reshape(-1, 1), np.asarray(y, dtype=int))
+    lr = LogisticRegression(C=1e6).fit(np.log(p / (1 - p)).reshape(-1, 1), np.asarray(y, dtype=int),
+                                       sample_weight=None if w is None else np.asarray(w, dtype=float))
     return float(lr.intercept_[0]), float(lr.coef_[0][0])
 
 
@@ -243,6 +244,8 @@ def calibrators(con, before_season: int | None = None) -> dict:
 
 
 LINE_CAL_TOTALS = (2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5)
+IN_SEASON_WEIGHT = 3.0        # this season's graded games count 3x in the per-line calibration...
+IN_SEASON_MIN_GAMES = 150     # ...once it has this many (docs/experiments.md 12: better in 4 of 4 seasons)
 LINE_CAL_SPREADS = (-4.5, -3.5, -2.5, -1.5, 1.5, 2.5, 3.5, 4.5)
 
 
@@ -250,20 +253,25 @@ def line_calibrators(con) -> dict:
     """Platt (a, b) per line: ("total", L) on P(over L), ("spread", h) on P(home covers h). Fit on out-of-sample
     predictions against results. Used for alternate lines, where one calibration per market is wrong: the score
     grid is too narrow for big margins (home +2.5: model 87%, actual 82%), and the main-line totals calibration
-    squeezes far totals toward 50% (over 4.5: 67% calibrated, 76% raw, 79% actual). docs/experiments.md 10."""
+    squeezes far totals toward 50% (over 4.5: 67% calibrated, 76% raw, 79% actual). docs/experiments.md 10.
+    In-season: once the latest season has IN_SEASON_MIN_GAMES graded games, they count IN_SEASON_WEIGHT times,
+    so drift within a season is picked up at every daily run."""
     lam, models = walk_forward(con)
     g = game_outcomes(con).merge(lam, on=["game_id", "season"])
-    ps = {("total", L): ([], []) for L in LINE_CAL_TOTALS} | {("spread", h): ([], []) for h in LINE_CAL_SPREADS}
+    latest = int(g["season"].max()) if len(g) else None
+    in_season = latest is not None and int((g["season"] == latest).sum()) >= IN_SEASON_MIN_GAMES
+    ps = {("total", L): ([], [], []) for L in LINE_CAL_TOTALS} | {("spread", h): ([], [], []) for h in LINE_CAL_SPREADS}
     for r in g.itertuples():
         pr = price(models[int(r.season)], r.lam_h, r.lam_a)
         T, M = r.home_score + r.away_score, r.home_score - r.away_score
+        w = IN_SEASON_WEIGHT if in_season and int(r.season) == latest else 1.0
         for L in LINE_CAL_TOTALS:
             o, u, _ = prob_total(pr, L)
-            ps[("total", L)][0].append(o / (o + u)); ps[("total", L)][1].append(T > L)
+            ps[("total", L)][0].append(o / (o + u)); ps[("total", L)][1].append(T > L); ps[("total", L)][2].append(w)
         for h in LINE_CAL_SPREADS:
             c, l_, _ = prob_spread(pr, h)
-            ps[("spread", h)][0].append(c / (c + l_)); ps[("spread", h)][1].append(M + h > 0)
-    return {k: _platt(p, y) for k, (p, y) in ps.items()}
+            ps[("spread", h)][0].append(c / (c + l_)); ps[("spread", h)][1].append(M + h > 0); ps[("spread", h)][2].append(w)
+    return {k: _platt(p, y, w) for k, (p, y, w) in ps.items()}
 
 
 def line_cal_for(cals: dict, kind: str, line: float) -> tuple[float, float]:

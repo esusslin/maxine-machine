@@ -21,11 +21,8 @@ DEFAULTS = {"books": ["draftkings"], "min_payout": 600}
 
 
 def calibration_table() -> pd.DataFrame:
-    from maxine.web.appdb import get_kv
-    row = get_kv("calibration_nhl")
-    if row:
-        return pd.read_json(StringIO(row["value"]))
-    return pd.read_csv(CAL_CSV)
+    t = calibration.load_nhl()
+    return t if t is not None else pd.read_csv(CAL_CSV)
 
 
 def todays_legs(state: dict) -> pd.DataFrame:

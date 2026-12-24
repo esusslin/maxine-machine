@@ -116,3 +116,31 @@ def test_per_market_minimums_and_styles():
     mixed_q = bp.qualifying(legs, ("draftkings", "bovada"), min_p=bp.STYLES["mixed"])
     safe_q = bp.qualifying(legs, ("draftkings", "bovada"), min_p=bp.STYLES["safest"])
     assert (mixed_q.kind == "moneyline").sum() > (safe_q.kind == "moneyline").sum()
+
+
+def test_parlays_and_ladder_drop_totals_and_unproven_legs():
+    from maxine import ladder, parlays
+    table = pd.DataFrame([
+        {"sport": "NHL", "market": "puck line", "line": 1.5, "p_lo": 0.75, "p_hi": 0.8, "n": 900, "mean_p": 0.77,
+         "hit": 0.77, "gap": 0.0, "se": 0.01, "trusted": True},
+        {"sport": "NHL", "market": "moneyline", "line": 0.0, "p_lo": 0.6, "p_hi": 0.65, "n": 900, "mean_p": 0.62,
+         "hit": 0.59, "gap": -0.03, "se": 0.01, "trusted": False}])
+    base = {"home": "TOR", "away": "MTL", "start_utc": pd.Timestamp("2026-12-27T00:00:00Z")}
+    inputs = [{**base, "game_id": 1, "market": "totals", "line": 6.5, "p_a": 0.7, "p_mkt_a": 0.5},
+              {**base, "game_id": 1, "market": "h2h", "line": 0.0, "p_a": 0.62, "p_mkt_a": 0.55},
+              {**base, "game_id": 1, "market": "spreads", "line": -1.5, "p_a": 0.23, "p_mkt_a": 0.3}]
+    legs = parlays.candidate_legs(inputs, table)
+    assert set(legs["selection"]) == {"MTL +1.5"}            # no totals; moneyline bucket unproven; TOR -1.5 unknown
+    assert len(parlays.candidate_legs(inputs)) == 4           # without a table: only totals are dropped
+    df = pd.DataFrame([{"kind": "total", "trusted": True}, {"kind": "puck line", "trusted": False}])
+    assert ladder.search(df) == []                            # nothing proven left to suggest
+
+
+def test_weighted_platt():
+    import numpy as np
+    from maxine.models import goals
+    rng = np.random.default_rng(0)
+    p = rng.uniform(0.2, 0.8, 4000); y = (rng.uniform(size=4000) < p).astype(int)
+    a0, b0 = goals._platt(p, y)
+    a1, b1 = goals._platt(p, y, np.ones(4000))
+    assert abs(a0 - a1) < 1e-6 and abs(b0 - b1) < 1e-6
