@@ -11,14 +11,15 @@ from __future__ import annotations
 import json
 import logging
 import math
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from maxine import evaluate, paper, picks
 from maxine.ingest import betnhl, nhl
 from maxine.models import xg
 from maxine.warehouse import load
 from maxine.warehouse.db import connect
-from maxine.web.appdb import job_run, set_kv
+from maxine.web.appdb import job_run, last_run, set_kv
 from maxine.web.settings import settings
 
 log = logging.getLogger(__name__)
@@ -196,9 +197,49 @@ def betnhl_snapshot() -> dict:
         return r
 
 
+EARLY_LEAD = timedelta(minutes=90)
+
+
+def _ran_today(job_name: str = "picks") -> bool:
+    row = last_run(job_name, "success")
+    if not row:
+        return False
+    tz = ZoneInfo(settings.TZ)
+    return datetime.fromisoformat(row["started_at"]).astimezone(tz).date() == datetime.now(tz).date()
+
+
+def first_start_today() -> datetime | None:
+    """Earliest scheduled NHL start today (local date), from the free NHL schedule."""
+    today = datetime.now(ZoneInfo(settings.TZ)).date()
+    starts = [datetime.fromisoformat(g["startTimeUTC"].replace("Z", "+00:00"))
+              for g in nhl.games_between(today, today, refresh=True)
+              if g.get("gameType") == 2 and g.get("gameState") in ("FUT", "PRE")]
+    return min(starts) if starts else None
+
+
+def early_picks() -> None:
+    """Every 15 min, 6 AM-1:45 PM: run the full formula early when the first game starts within 90 minutes
+    (weekend matinees), unless it already ran today."""
+    if _ran_today():
+        return
+    first = first_start_today()
+    if first is not None and datetime.now(timezone.utc) >= first - EARLY_LEAD:
+        log.info("early run: first game at %s", first.isoformat())
+        run_picks()
+
+
+def picks_2pm() -> None:
+    """The 2 PM run, skipped if an early run already happened today (rerun by hand any time from Admin)."""
+    if _ran_today():
+        log.info("2 PM run skipped: already ran today")
+        return
+    run_picks()
+
+
 JOBS = [
     (results_and_grade, "cron", dict(hour=3, minute=30), "results_and_grade"),
-    (run_picks, "cron", dict(hour=14, minute=0), "picks_gameday"),
+    (picks_2pm, "cron", dict(hour=14, minute=0), "picks_gameday"),
+    (early_picks, "cron", dict(hour="6-13", minute="*/15"), "picks_early"),
     (capture_closes, "cron", dict(hour="9-20", minute="*/15"), "capture_closes"),
     (evaluate_season, "cron", dict(hour=4, minute=0), "evaluate"),
     (heartbeat, "interval", dict(minutes=60), "heartbeat"),

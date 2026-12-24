@@ -130,3 +130,22 @@ def test_big_parlay_leg_won():
     assert leg_won(leg, 3, 2) and not leg_won(leg, 4, 2)
     assert leg_won({**leg, "kind": "moneyline", "selection": "TOR to win"}, 3, 2)
     assert leg_won({**leg, "selection": "TOR -1.5"}, 4, 2) and not leg_won({**leg, "selection": "TOR -1.5"}, 3, 2)
+
+
+def test_early_run_rule(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from maxine.web import jobs
+    calls = []
+    monkeypatch.setattr(jobs, "run_picks", lambda: calls.append(1))
+    monkeypatch.setattr(jobs, "_ran_today", lambda name="picks": False)
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(jobs, "first_start_today", lambda: now + timedelta(minutes=60))
+    jobs.early_picks()
+    assert calls == [1]                                    # first game within 90 min: run now
+    monkeypatch.setattr(jobs, "first_start_today", lambda: now + timedelta(hours=5))
+    jobs.early_picks()
+    assert calls == [1]                                    # too early: wait for 2 PM
+    monkeypatch.setattr(jobs, "_ran_today", lambda name="picks": True)
+    monkeypatch.setattr(jobs, "first_start_today", lambda: now + timedelta(minutes=30))
+    jobs.early_picks(); jobs.picks_2pm()
+    assert calls == [1]                                    # already ran today: neither runs again
