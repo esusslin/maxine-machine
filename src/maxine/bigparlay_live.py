@@ -16,13 +16,14 @@ import pandas as pd
 
 from maxine import bigparlay, calibration, legs_table, nba_legs
 
-CAL_CSV = Path(__file__).resolve().parents[2] / "reports" / "calibration_nhl.csv"
 DEFAULTS = {"books": ["draftkings"], "min_payout": 600}
 
 
 def calibration_table() -> pd.DataFrame:
     t = calibration.load_all()
-    return t if t is not None else pd.read_csv(CAL_CSV)
+    if t is None:
+        raise RuntimeError("calibration tables missing (maxine/calibration_data/*.csv)")
+    return t
 
 
 def refresh_nba() -> dict:

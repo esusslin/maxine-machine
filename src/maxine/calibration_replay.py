@@ -89,6 +89,7 @@ def main() -> None:
     table = run(con)
     out = "reports/calibration_nhl.csv"
     table.to_csv(out, index=False)
+    table.to_csv("src/maxine/calibration_data/calibration_nhl.csv", index=False)   # the copy Railway ships
     show = table[table.p_lo >= 0.70].sort_values(["market", "line", "p_lo"])
     pd.set_option("display.width", 160)
     print(show.assign(mean_p=show.mean_p.round(3), hit=show.hit.round(3), gap=show.gap.round(3),

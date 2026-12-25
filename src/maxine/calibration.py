@@ -20,6 +20,17 @@ MIN_GAP = -0.02
 MAX_GAP = 0.04
 
 
+def table_path(name: str):
+    """A calibration CSV: shipped inside the package (calibration_data/, what Railway's installed copy sees),
+    else the repo's reports/ (local runs)."""
+    from pathlib import Path
+    here = Path(__file__).resolve().parent
+    for d in (here / "calibration_data", Path.cwd() / "reports", here.parents[1] / "reports"):
+        if (d / name).exists():
+            return d / name
+    return None
+
+
 def load_nhl() -> pd.DataFrame | None:
     """The NHL bucket table: a newer one stored in the app (kv "calibration_nhl") or reports/calibration_nhl.csv."""
     try:
@@ -30,17 +41,15 @@ def load_nhl() -> pd.DataFrame | None:
             return pd.read_json(StringIO(row["value"]))
     except Exception:  # noqa: BLE001 — no app DB (CLI, tests): fall back to the file
         pass
-    from pathlib import Path
-    f = Path(__file__).resolve().parents[2] / "reports" / "calibration_nhl.csv"
-    return pd.read_csv(f) if f.exists() else None
+    f = table_path("calibration_nhl.csv")
+    return pd.read_csv(f) if f else None
 
 
 def load_all() -> pd.DataFrame | None:
     """NHL table (as load_nhl) + reports/calibration_nba.csv (market-only NBA legs; lines pooled as line 0)."""
-    from pathlib import Path
     parts = [t for t in (load_nhl(),) if t is not None]
-    f = Path(__file__).resolve().parents[2] / "reports" / "calibration_nba.csv"
-    if f.exists():
+    f = table_path("calibration_nba.csv")
+    if f:
         parts.append(pd.read_csv(f))
     return pd.concat(parts, ignore_index=True) if parts else None
 

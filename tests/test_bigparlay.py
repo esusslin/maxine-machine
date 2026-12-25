@@ -166,3 +166,10 @@ def test_nba_market_only_legs():
     assert 0.70 < knicks.p_use < 0.80                                  # +8 points of cushion at sigma 13.6
     assert not (lg.selection == "New York Knicks +12.0").any()          # whole numbers skipped
     assert set(lg.book) == {"draftkings"}                               # only bet books become legs
+
+
+def test_calibration_tables_found_from_any_folder(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)                       # as on Railway: not the repo folder
+    t = cal.load_all()
+    assert t is not None and set(t.sport) == {"NHL", "NBA"}
+    assert "calibration_data" in str(cal.table_path("calibration_nba.csv"))
