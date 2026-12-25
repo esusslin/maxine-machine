@@ -431,6 +431,12 @@
             <option value="draftkings">DraftKings</option>
             <option value="draftkings,bovada">DraftKings + Bovada</option>
           </select></label>
+        <label>Sports
+          <select x-model="bigCfg.sports" @change="customBig()" class="ml-1 px-2 py-1 rounded bg-slate-800 border border-slate-700">
+            <option value="NHL,NBA">NHL + NBA</option>
+            <option value="NBA">NBA only</option>
+            <option value="NHL">NHL only</option>
+          </select></label>
         <label>Pays at least +
           <input type="number" step="50" min="100" x-model.number="bigCfg.min_payout" @change="customBig()"
                  class="w-20 px-2 py-1 rounded bg-slate-800 border border-slate-700"></label>
@@ -662,7 +668,7 @@ function algo(){return{
   newInv:{name:'',phone:''}, lastInvite:null, members:[], setup:false, setupPhone:'', setupMsg:'',
   resetToken:'', resetValid:false, resetReason:'', forgot:false, forgotId:'', forgotMsg:'',
   profilePhone:'', profileMsg:'', account:false, showGlossary:false,
-  board:{records:[]}, algo:{}, paper:[], paperRec:{}, paperByLine:{}, paperByMarket:{}, showUnproven:false, parlays:{}, ladder:{}, ladderBusy:false, lines:{games:[]}, slip:{}, big:{}, bigCustom:null, bigCfg:{books:'draftkings',min_payout:600}, bigEx:[], bigLocks:[], bigBusy:false, bigOpen:{}, myBusy:false, myMsg:'', evaluation:{}, model:{}, status:{}, invites:[], jobMsg:'',
+  board:{records:[]}, algo:{}, paper:[], paperRec:{}, paperByLine:{}, paperByMarket:{}, showUnproven:false, parlays:{}, ladder:{}, ladderBusy:false, lines:{games:[]}, slip:{}, big:{}, bigCustom:null, bigCfg:{books:'draftkings',min_payout:600,sports:'NHL,NBA'}, bigEx:[], bigLocks:[], bigBusy:false, bigOpen:{}, myBusy:false, myMsg:'', evaluation:{}, model:{}, status:{}, invites:[], jobMsg:'',
 
   tabs(){ const t=[{key:'board',label:'Board'},{key:'picks',label:'Picks'},{key:'parlays',label:'Parlays'},{key:'ladder',label:'Ladder'},{key:'big',label:'Big Parlay'},{key:'model',label:'Model'}];
           if(this.user.role==='admin') t.push({key:'admin',label:'Admin'}); return t },
@@ -929,7 +935,7 @@ function algo(){return{
   async customBig(){
     this.bigBusy=true;
     const r=await fetch('/api/bigparlay/custom',{method:'POST',headers:this.hdr(),body:JSON.stringify({
-      books:this.bigCfg.books.split(','), min_payout:this.bigCfg.min_payout, exclude:this.bigEx, locks:this.bigLocks})});
+      books:this.bigCfg.books.split(','), sports:this.bigCfg.sports.split(','), min_payout:this.bigCfg.min_payout, exclude:this.bigEx, locks:this.bigLocks})});
     const d=await r.json(); this.bigBusy=false;
     this.bigCustom = r.ok ? d : {styles:{}, reason:d.detail||'build failed'};
   },
@@ -937,7 +943,7 @@ function algo(){return{
   toggleLock(l){ const k=[l.sport,l.game_id,l.selection];
     this.bigLocks = l.locked ? this.bigLocks.filter(x=>x.join('|')!==k.join('|')) : [...this.bigLocks.filter(x=>!(x[0]===l.sport&&x[1]===l.game_id)),k];
     this.customBig() },
-  resetBig(){ this.bigEx=[]; this.bigLocks=[]; this.bigCfg={books:'draftkings',min_payout:600}; this.bigCustom=null },
+  resetBig(){ this.bigEx=[]; this.bigLocks=[]; this.bigCfg={books:'draftkings',min_payout:600,sports:'NHL,NBA'}; this.bigCustom=null },
   pct(x,d=1){ return x==null?'—':(x*100).toFixed(d)+'%' },
   dec(x){ return x==null?'—':Number(x).toFixed(2) },
   american(x){ if(!x) return '—'; return x>=2 ? '+'+Math.round((x-1)*100) : '-'+Math.round(100/(x-1)) },

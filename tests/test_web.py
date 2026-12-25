@@ -122,7 +122,7 @@ def test_big_parlay_record_grade_and_endpoints():
         d = c.get("/api/bigparlay", headers=h).json()
         assert d["paper"]["parlays"][0]["result"] == "W"
         r = c.post("/api/bigparlay/custom", headers=h, json={})
-        assert r.status_code == 200 and r.json()["styles"] == {} and "No NHL or NBA" in r.json()["reason"]
+        assert r.status_code == 200 and r.json()["styles"] == {} and "games left to price" in r.json()["reason"]
 
 
 def test_big_parlay_leg_won():
@@ -169,3 +169,10 @@ def test_big_parlay_grades_nba_legs(monkeypatch):
         assert bigparlay_live.grade(duckdb.connect()) == 1          # Knicks lose by 6 (+7.5 covers), Lakers win
         rec = bigparlay_live.summary()["record"]["mixed"]
         assert rec["won"] == 1
+
+
+def test_big_parlay_sport_filter():
+    from maxine import bigparlay_live
+    with TestClient(server.app):
+        out = bigparlay_live.build({}, sports=["NBA"])
+        assert out["styles"] == {} and "No NBA games" in out["reason"]

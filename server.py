@@ -375,7 +375,8 @@ def big_parlay_custom(body: dict, user: dict = Depends(auth.current_user)) -> di
         min_payout = int(body.get("min_payout") or 600)
     except (TypeError, ValueError):
         raise HTTPException(400, "min_payout must be a number like 600")
-    out = bigparlay_live.build(state, books=books, min_payout=max(100, min_payout),
+    sports = [x for x in (body.get("sports") or ["NHL", "NBA"]) if x in ("NHL", "NBA")] or ["NHL", "NBA"]
+    out = bigparlay_live.build(state, books=books, min_payout=max(100, min_payout), sports=sports,
                                exclude=body.get("exclude") or [], locks=body.get("locks") or [])
     return json.loads(json.dumps(out, default=jobs._clean))
 

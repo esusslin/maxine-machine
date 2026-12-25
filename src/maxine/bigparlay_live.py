@@ -72,7 +72,8 @@ def todays_legs(state: dict) -> pd.DataFrame:
     return lg
 
 
-def build(state: dict, books=None, min_payout=None, exclude=None, locks=None, write_legs: bool = False) -> dict:
+def build(state: dict, books=None, min_payout=None, exclude=None, locks=None, write_legs: bool = False,
+          sports=("NHL", "NBA")) -> dict:
     books = tuple(books or DEFAULTS["books"])
     min_payout = int(min_payout or DEFAULTS["min_payout"])
     nhl = todays_legs(state or {})
@@ -86,11 +87,12 @@ def build(state: dict, books=None, min_payout=None, exclude=None, locks=None, wr
     except Exception:  # noqa: BLE001 — no NBA legs is never fatal
         nba = pd.DataFrame()
     nba_at = nba.attrs.get("priced_at") if len(nba) else None
-    frames = [f for f in (nhl, nba) if len(f)]
-    sports = [s for s, f in (("NHL", nhl), ("NBA", nba)) if len(f)]
+    wanted = set(sports or ("NHL", "NBA"))
+    frames = [f for s, f in (("NHL", nhl), ("NBA", nba)) if len(f) and s in wanted]
+    sports = [s for s, f in (("NHL", nhl), ("NBA", nba)) if len(f) and s in wanted]
     if not frames:
         return {"styles": {}, "books": list(books), "min_payout": min_payout, "priced_at": priced_at,
-                "sports": [], "reason": "No NHL or NBA games left to price. Built with the 2:00 PM run."}
+                "sports": [], "reason": f"No {' or '.join(sorted(wanted))} games left to price. Built with the 2:00 PM run."}
     lg = pd.concat(frames, ignore_index=True)
     lg = calibration.apply(calibration_table(), lg, bin_col="p_model")
     styles = bigparlay.build_styles(lg, books=books, min_payout=min_payout,
