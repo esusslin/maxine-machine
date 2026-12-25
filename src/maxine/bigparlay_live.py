@@ -14,15 +14,39 @@ from pathlib import Path
 
 import pandas as pd
 
-from maxine import bigparlay, calibration, legs_table
+from maxine import bigparlay, calibration, legs_table, nba_legs
 
 CAL_CSV = Path(__file__).resolve().parents[2] / "reports" / "calibration_nhl.csv"
 DEFAULTS = {"books": ["draftkings"], "min_payout": 600}
 
 
 def calibration_table() -> pd.DataFrame:
-    t = calibration.load_nhl()
+    t = calibration.load_all()
     return t if t is not None else pd.read_csv(CAL_CSV)
+
+
+def refresh_nba() -> dict:
+    """Pull NBA odds (about 2 + 1 per game credits) and store today's NBA legs in the legs table."""
+    from maxine.web.appdb import db
+    snap = nba_legs.pull()
+    lg = nba_legs.legs(json.loads(Path(snap["path"]).read_text()))
+    if len(lg):
+        with db() as conn:
+            legs_table.write(conn, legs_table.from_ladder(lg, "NBA"))
+    return {"games": snap["games"], "legs": int(len(lg)), "credits_remaining": snap["credits_remaining"]}
+
+
+def nba_today() -> pd.DataFrame:
+    """Stored NBA legs for games not started yet."""
+    from maxine.web.appdb import db
+    with db() as conn:
+        lg = legs_table.read(conn, ("NBA",))
+    if lg.empty:
+        return lg
+    lg = lg[pd.to_datetime(lg["start_utc"], utc=True) > pd.Timestamp.now(tz="UTC")]
+    if len(lg):
+        lg.attrs["priced_at"] = lg["as_of"].max()
+    return lg.reset_index(drop=True)
 
 
 def todays_legs(state: dict) -> pd.DataFrame:
@@ -50,21 +74,29 @@ def todays_legs(state: dict) -> pd.DataFrame:
 def build(state: dict, books=None, min_payout=None, exclude=None, locks=None, write_legs: bool = False) -> dict:
     books = tuple(books or DEFAULTS["books"])
     min_payout = int(min_payout or DEFAULTS["min_payout"])
-    lg = todays_legs(state)
-    priced_at = lg.attrs.get("priced_at") if len(lg) else None
-    if write_legs and len(lg):
+    nhl = todays_legs(state or {})
+    priced_at = nhl.attrs.get("priced_at") if len(nhl) else None
+    if write_legs and len(nhl):
         from maxine.web.appdb import db
         with db() as conn:
-            legs_table.write(conn, legs_table.from_ladder(lg, "NHL"))
-    if lg.empty:
+            legs_table.write(conn, legs_table.from_ladder(nhl, "NHL"))
+    try:
+        nba = nba_today()
+    except Exception:  # noqa: BLE001 — no NBA legs is never fatal
+        nba = pd.DataFrame()
+    nba_at = nba.attrs.get("priced_at") if len(nba) else None
+    frames = [f for f in (nhl, nba) if len(f)]
+    sports = [s for s, f in (("NHL", nhl), ("NBA", nba)) if len(f)]
+    if not frames:
         return {"styles": {}, "books": list(books), "min_payout": min_payout, "priced_at": priced_at,
-                "reason": "No NHL games left to price. Built with the 2:00 PM run."}
+                "sports": [], "reason": "No NHL or NBA games left to price. Built with the 2:00 PM run."}
+    lg = pd.concat(frames, ignore_index=True)
     lg = calibration.apply(calibration_table(), lg, bin_col="p_model")
     styles = bigparlay.build_styles(lg, books=books, min_payout=min_payout,
                                     exclude={tuple(x) for x in (exclude or [])},
                                     locks={tuple(x) for x in (locks or [])})
     return {"styles": styles, "books": list(books), "min_payout": min_payout, "priced_at": priced_at,
-            "sports": ["NHL"], "reason": ""}
+            "nba_priced_at": nba_at, "sports": sports, "reason": ""}
 
 
 def record_daily(result: dict) -> int:
@@ -86,12 +118,21 @@ def record_daily(result: dict) -> int:
     return n
 
 
+def _team_line(leg: dict) -> tuple[str, float]:
+    """'MTL +2.5' / 'Los Angeles Lakers -3.5' / 'BOS to win' -> (team, line)."""
+    sel = leg["selection"]
+    if sel.endswith(" to win"):
+        return sel[: -len(" to win")], 0.0
+    team, line = sel.rsplit(" ", 1)
+    return team, float(line)
+
+
 def leg_won(leg: dict, home_score: int, away_score: int) -> bool:
-    team = leg["selection"].split()[0]
+    team, line = _team_line(leg)
     margin = (home_score - away_score) if team == leg["home"] else (away_score - home_score)
     if leg["kind"] == "moneyline":
         return margin > 0
-    return margin + float(leg["selection"].split()[1]) > 0
+    return margin + line > 0
 
 
 def grade(con) -> int:
@@ -99,16 +140,24 @@ def grade(con) -> int:
     from maxine.web.appdb import db, query, utcnow
     open_ = [dict(r) for r in query("SELECT * FROM big_parlays WHERE result IS NULL")]
     graded = 0
+    nba_scores = None
     for row in open_:
         legs = json.loads(row["legs"])
-        ids = sorted({int(l["game_id"]) for l in legs})
-        ph = ",".join("?" * len(ids))
-        finals = {r[0]: (r[1], r[2]) for r in con.execute(
-            f"SELECT game_id, home_score, away_score FROM games WHERE game_id IN ({ph}) "
-            f"AND home_score IS NOT NULL AND away_score IS NOT NULL", ids).fetchall()}
-        if any(i not in finals for i in ids):
+        nhl_ids = sorted({int(l["game_id"]) for l in legs if l.get("sport", "NHL") == "NHL"})
+        finals = {}
+        if nhl_ids:
+            ph = ",".join("?" * len(nhl_ids))
+            finals = {("NHL", str(r[0])): (r[1], r[2]) for r in con.execute(
+                f"SELECT game_id, home_score, away_score FROM games WHERE game_id IN ({ph}) "
+                f"AND home_score IS NOT NULL AND away_score IS NOT NULL", nhl_ids).fetchall()}
+        if any(l.get("sport") == "NBA" for l in legs):
+            if nba_scores is None:
+                nba_scores = nba_legs.scores()
+            finals |= {("NBA", k): v for k, v in nba_scores.items()}
+        keys = [(l.get("sport", "NHL"), str(l["game_id"])) for l in legs]
+        if any(k not in finals for k in keys):
             continue
-        res = [leg_won(l, *finals[int(l["game_id"])]) for l in legs]
+        res = [leg_won(l, *finals[k]) for l, k in zip(legs, keys)]
         with db() as conn:
             conn.execute("UPDATE big_parlays SET result=?, leg_results=?, graded_at=? WHERE day=? AND style=?",
                          ("W" if all(res) else "L", json.dumps(res), utcnow(), row["day"], row["style"]))

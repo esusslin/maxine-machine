@@ -103,7 +103,7 @@ def run_picks() -> dict:
         set_kv("ladder", json.dumps(r.get("ladder") or {"options": []}, default=_clean))
         if r.get("ladder_state"):
             set_kv("ladder_state", json.dumps(r["ladder_state"], default=_clean))
-            _big_parlay_quiet(r["ladder_state"])
+        _big_parlay_quiet(r.get("ladder_state") or {}, pull_nba=True)
         if r.get("credits_remaining") is not None:
             set_kv("odds_credits_remaining", str(r["credits_remaining"]))
         stored = paper.store_picks(r["picks"]) if not r["picks"].empty else 0
@@ -112,30 +112,37 @@ def run_picks() -> dict:
         return {"board": len(records), "new_picks": stored}
 
 
-def _big_parlay_quiet(state: dict) -> None:
+def _big_parlay_quiet(state: dict, pull_nba: bool = False) -> None:
     """Rebuild the Big Parlay after new lines; never breaks the job that called it."""
     try:
-        build_big_parlay(state)
+        build_big_parlay(state, pull_nba=pull_nba)
     except Exception as e:  # noqa: BLE001
         log.warning("big parlay build failed: %s", e)
 
 
-def build_big_parlay(state: dict | None = None) -> dict:
-    """Today's NHL legs -> legs table -> Safest / Mixed with default settings -> kv "bigparlay"; records each
-    style's recommended parlay once per day (first build wins). Paper only, no odds credits."""
+def build_big_parlay(state: dict | None = None, pull_nba: bool = True) -> dict:
+    """Today's NHL legs (from the Ladder's last pull) + NBA legs (fresh NBA odds, ~2 + 1 per game credits)
+    -> legs table -> Safest / Mixed with default settings -> kv "bigparlay"; records each style's recommended
+    parlay once per day (first build wins). Paper only."""
     from maxine import bigparlay_live
     from maxine.web.appdb import get_kv
     with job_run("big_parlay") as ctx:
         if state is None:
             row = get_kv("ladder_state")
-            if not row:
-                raise RuntimeError("no lines yet: run the full formula first")
-            state = json.loads(row["value"])
+            state = json.loads(row["value"]) if row else {}
+        nba = None
+        if pull_nba:
+            try:
+                nba = bigparlay_live.refresh_nba()
+                if nba.get("credits_remaining") is not None:
+                    set_kv("odds_credits_remaining", str(nba["credits_remaining"]))
+            except Exception as e:  # noqa: BLE001 — NBA odds failing must not stop the NHL build
+                nba = {"error": f"{type(e).__name__}: {e}"}
         out = bigparlay_live.build(state, write_legs=True)
         recorded = bigparlay_live.record_daily(out)
         set_kv("bigparlay", json.dumps(out, default=_clean))
         ctx["note"] = json.dumps({s: len(v.get("parlays", [])) for s, v in out.get("styles", {}).items()}
-                                 | {"recorded": recorded})
+                                 | {"recorded": recorded, "sports": out.get("sports"), "nba": nba})
         return out
 
 
@@ -152,7 +159,7 @@ def refresh_ladder() -> dict:
         state["alt_path"] = out.pop("alt_path", None) or state.get("alt_path")
         set_kv("ladder_state", json.dumps(state, default=_clean))
         set_kv("ladder", json.dumps(out, default=_clean))
-        _big_parlay_quiet(state)
+        _big_parlay_quiet(state, pull_nba=True)
         if credits is not None:
             set_kv("odds_credits_remaining", str(credits))
         ctx["note"] = json.dumps({"options": len(out["options"]), "games": out["games"], "priced_at": out["priced_at"]})
@@ -209,11 +216,20 @@ def _ran_today(job_name: str = "picks") -> bool:
 
 
 def first_start_today() -> datetime | None:
-    """Earliest scheduled NHL start today (local date), from the free NHL schedule."""
-    today = datetime.now(ZoneInfo(settings.TZ)).date()
+    """Earliest scheduled start today (local date) across NHL (free NHL schedule) and NBA (free Odds API
+    events list)."""
+    tz = ZoneInfo(settings.TZ)
+    today = datetime.now(tz).date()
     starts = [datetime.fromisoformat(g["startTimeUTC"].replace("Z", "+00:00"))
               for g in nhl.games_between(today, today, refresh=True)
               if g.get("gameType") == 2 and g.get("gameState") in ("FUT", "PRE")]
+    try:
+        from maxine import nba_legs
+        nba_first = nba_legs.first_start_today(tz)
+        if nba_first:
+            starts.append(nba_first)
+    except Exception as e:  # noqa: BLE001
+        log.warning("NBA schedule unavailable: %s", e)
     return min(starts) if starts else None
 
 

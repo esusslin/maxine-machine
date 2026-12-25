@@ -144,3 +144,25 @@ def test_weighted_platt():
     a0, b0 = goals._platt(p, y)
     a1, b1 = goals._platt(p, y, np.ones(4000))
     assert abs(a0 - a1) < 1e-6 and abs(b0 - b1) < 1e-6
+
+
+def test_nba_market_only_legs():
+    from maxine import nba_legs
+    ev = {"id": "ev1", "home_team": "Boston Celtics", "away_team": "New York Knicks",
+          "commence_time": "2099-01-01T00:00:00Z", "bookmakers": [
+              {"key": "pinnacle", "markets": [
+                  {"key": "h2h", "outcomes": [{"name": "Boston Celtics", "price": 1.40}, {"name": "New York Knicks", "price": 3.10}]},
+                  {"key": "spreads", "outcomes": [{"name": "Boston Celtics", "price": 1.92, "point": -7.5},
+                                                  {"name": "New York Knicks", "price": 1.92, "point": 7.5}]}]},
+              {"key": "draftkings", "markets": [
+                  {"key": "spreads", "outcomes": [{"name": "Boston Celtics", "price": 1.91, "point": -7.5},
+                                                  {"name": "New York Knicks", "price": 1.91, "point": 7.5}]}]}]}
+    alt = {"id": "ev1", "bookmakers": [{"key": "draftkings", "markets": [{"key": "alternate_spreads", "outcomes": [
+        {"name": "New York Knicks", "price": 1.25, "point": 15.5}, {"name": "New York Knicks", "price": 1.5, "point": 12.0}]}]}]}
+    lg = nba_legs.legs({"main": [ev], "alts": [alt], "taken_at": "x"})
+    knicks = lg[lg.selection == "New York Knicks +15.5"].iloc[0]
+    main = lg[lg.selection == "New York Knicks +7.5"].iloc[0]
+    assert abs(main.p_use - 0.5) < 0.01                               # fair main line ~ 50%
+    assert 0.70 < knicks.p_use < 0.80                                  # +8 points of cushion at sigma 13.6
+    assert not (lg.selection == "New York Knicks +12.0").any()          # whole numbers skipped
+    assert set(lg.book) == {"draftkings"}                               # only bet books become legs

@@ -121,7 +121,8 @@ def test_big_parlay_record_grade_and_endpoints():
         h = {"Authorization": f"Bearer {tok}"}
         d = c.get("/api/bigparlay", headers=h).json()
         assert d["paper"]["parlays"][0]["result"] == "W"
-        assert c.post("/api/bigparlay/custom", headers=h, json={}).status_code == 409   # no lines pulled yet
+        r = c.post("/api/bigparlay/custom", headers=h, json={})
+        assert r.status_code == 200 and r.json()["styles"] == {} and "No NHL or NBA" in r.json()["reason"]
 
 
 def test_big_parlay_leg_won():
@@ -149,3 +150,22 @@ def test_early_run_rule(monkeypatch):
     monkeypatch.setattr(jobs, "first_start_today", lambda: now + timedelta(minutes=30))
     jobs.early_picks(); jobs.picks_2pm()
     assert calls == [1]                                    # already ran today: neither runs again
+
+
+def test_big_parlay_grades_nba_legs(monkeypatch):
+    from maxine import bigparlay_live, nba_legs
+    legs = [{"sport": "NBA", "game_id": "ev1", "home": "Boston Celtics", "away": "New York Knicks",
+             "kind": "spread", "selection": "New York Knicks +7.5", "start_utc": "2026-12-25T17:00:00Z"},
+            {"sport": "NBA", "game_id": "ev2", "home": "Los Angeles Lakers", "away": "Golden State Warriors",
+             "kind": "moneyline", "selection": "Los Angeles Lakers to win", "start_utc": "2026-12-26T01:00:00Z"}]
+    result = {"books": ["draftkings"], "min_payout": 300, "styles": {
+        "mixed": {"parlays": [{"size": 2, "recommended": True, "p_hit": 0.5, "prices": {"draftkings": 320}, "legs": legs}]}}}
+    with TestClient(server.app):
+        from maxine.web.appdb import db
+        with db() as conn:
+            conn.execute("DELETE FROM big_parlays")
+        assert bigparlay_live.record_daily(result) == 1
+        monkeypatch.setattr(nba_legs, "scores", lambda days_from=3: {"ev1": (110, 104), "ev2": (120, 118)})
+        assert bigparlay_live.grade(duckdb.connect()) == 1          # Knicks lose by 6 (+7.5 covers), Lakers win
+        rec = bigparlay_live.summary()["record"]["mixed"]
+        assert rec["won"] == 1

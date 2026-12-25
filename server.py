@@ -369,14 +369,13 @@ def big_parlay_custom(body: dict, user: dict = Depends(auth.current_user)) -> di
     """Rebuild with your settings (books, min payout, removed games / legs, locked legs). Not recorded."""
     from maxine import bigparlay_live
     row = get_kv("ladder_state")
-    if not row:
-        raise HTTPException(409, "no lines yet: run the full formula first")
+    state = json.loads(row["value"]) if row else {}
     books = [b for b in (body.get("books") or ["draftkings"]) if b in ("draftkings", "bovada")] or ["draftkings"]
     try:
         min_payout = int(body.get("min_payout") or 600)
     except (TypeError, ValueError):
         raise HTTPException(400, "min_payout must be a number like 600")
-    out = bigparlay_live.build(json.loads(row["value"]), books=books, min_payout=max(100, min_payout),
+    out = bigparlay_live.build(state, books=books, min_payout=max(100, min_payout),
                                exclude=body.get("exclude") or [], locks=body.get("locks") or [])
     return json.loads(json.dumps(out, default=jobs._clean))
 

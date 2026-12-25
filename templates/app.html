@@ -443,7 +443,7 @@
     <template x-for="[style, out] in Object.entries(bigView().styles||{})" :key="style">
       <div class="card p-3">
         <p class="text-sm font-semibold" x-text="(style==='safest'?'Safest':'Mixed')+' · '+out.qualifying+' games with a qualifying leg'"></p>
-        <p class="text-[11px] text-slate-500 mb-2" x-text="style==='safest'?'Every leg 75%+ (in the NHL: mostly padded puck lines).':'Moneylines from 60%+, spreads 75%+.'"></p>
+        <p class="text-[11px] text-slate-500 mb-2" x-text="style==='safest'?'Every leg 75%+ (NHL: mostly padded puck lines).':'Moneylines from 60%+, spreads 75%+.'"></p>
         <p class="text-[12px] text-slate-500" x-show="!(out.parlays||[]).length" x-text="out.reason"></p>
         <template x-for="pl in (out.parlays||[])" :key="pl.size">
           <div class="border-t border-slate-800 py-1">
@@ -482,7 +482,7 @@
         <p class="text-slate-500" x-text="r.day+' '+r.style+' '+r.size+' legs '+Object.values(r.prices).map(am).join(' / ')+' hit '+pct(r.p_hit,0)+' → '+(r.result||'open')"></p>
       </template>
     </div>
-    <p class="text-[11px] text-slate-500 pt-1">How it's built: moneylines and puck lines (alternates included), no totals. A leg qualifies only if its kind of leg has proven its stated chance on 3.5 seasons of graded games (within 2 points), meets the style's minimum chance, and pays more than its chance needs at the chosen book. One leg per game. For each size, the most likely combination that pays at least your payout at every chosen book; ★ = the fewest legs that get there. Remove a game or lock a leg to rebuild. Paper only.</p>
+    <p class="text-[11px] text-slate-500 pt-1">NHL legs use Maxine's model; NBA legs are market-only: the fair chance comes from Pinnacle's no-margin line (spreads priced along a normal curve, calibrated on 6 seasons), so an NBA leg qualifies only where the book pays more than fair. How it's built: moneylines and spreads / puck lines (alternates included), no totals. A leg qualifies only if its kind of leg has proven its stated chance on 3.5 seasons of graded games (within 2 points), meets the style's minimum chance, and pays more than its chance needs at the chosen book. One leg per game. For each size, the most likely combination that pays at least your payout at every chosen book; ★ = the fewest legs that get there. Remove a game or lock a leg to rebuild. Paper only.</p>
   </div>
 
   <!-- ============ model ============ -->
@@ -922,7 +922,9 @@ function algo(){return{
   am(x){ return x==null?'—':(x>0?'+'+x:''+x) },
   bigView(){ return this.bigCustom || this.big || {} },
   bigMeta(){ const v=this.bigView(); if(!v.priced_at && !this.big.updated_at) return 'Built with the 2:00 PM run (or Admin → Build Big Parlay).';
-    return (this.bigCustom?'Your settings':'Default settings (DraftKings, +600)')+(v.priced_at?' · prices as of '+new Date(v.priced_at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+' ('+this.ago(v.priced_at)+')':'') },
+    const t=x=>new Date(x).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+    return (this.bigCustom?'Your settings':'Default settings (DraftKings, +600)')+' · '+((v.sports||[]).join(' + ')||'no games')
+      +(v.priced_at?' · NHL prices '+t(v.priced_at):'')+(v.nba_priced_at?' · NBA prices '+t(v.nba_priced_at):'') },
   isOpen(style,pl){ const k=style+pl.size; return k in this.bigOpen ? this.bigOpen[k] : !!pl.recommended },
   async customBig(){
     this.bigBusy=true;

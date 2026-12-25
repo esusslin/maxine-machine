@@ -35,6 +35,19 @@ def load_nhl() -> pd.DataFrame | None:
     return pd.read_csv(f) if f.exists() else None
 
 
+def load_all() -> pd.DataFrame | None:
+    """NHL table (as load_nhl) + reports/calibration_nba.csv (market-only NBA legs; lines pooled as line 0)."""
+    from pathlib import Path
+    parts = [t for t in (load_nhl(),) if t is not None]
+    f = Path(__file__).resolve().parents[2] / "reports" / "calibration_nba.csv"
+    if f.exists():
+        parts.append(pd.read_csv(f))
+    return pd.concat(parts, ignore_index=True) if parts else None
+
+
+POOLED_LINE_SPORTS = ("NBA",)    # buckets by chance only, all lines together
+
+
 def trusted(table: pd.DataFrame | None, sport: str, market: str, line: float, p: float) -> bool:
     """Is this leg's bucket proven? No table at all = no filter (True)."""
     if table is None:
@@ -73,10 +86,14 @@ def apply(table: pd.DataFrame, legs: pd.DataFrame, market_col: str = "kind", fai
     built from model chances (the NHL replay)."""
     legs = legs.copy()
     legs["p_lo"] = _bin(legs[bin_col])
+    real_line = legs["line"].copy()
+    if "sport" in legs:
+        legs.loc[legs["sport"].isin(POOLED_LINE_SPORTS), "line"] = 0.0
     t = table.rename(columns={"market": market_col})
     legs = legs.merge(t[["sport", market_col, "line", "p_lo", "n", "hit", "trusted"]],
                       on=["sport", market_col, "line", "p_lo"], how="left")
     legs["trusted"] = legs["trusted"].fillna(False).astype(bool)
     fair = legs[fair_col] if fair_col in legs else legs["p_use"]
     legs.loc[~legs["trusted"], "p_use"] = fair[~legs["trusted"]]
+    legs["line"] = real_line.values
     return legs.rename(columns={"n": "bucket_n", "hit": "bucket_hit"})
