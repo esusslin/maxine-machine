@@ -81,6 +81,34 @@ def qualifying(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float | dict
     return pd.DataFrame(rows)
 
 
+def near_misses(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float | dict = MIN_P, n: int = 5) -> dict:
+    """Why legs did not qualify: counts at each rule, and the n legs at or above the minimum chance that came
+    closest to fair value (value = chance x best price at the chosen books - 1; qualifying needs >= 0)."""
+    if legs is None or legs.empty:
+        return {"legs": 0}
+    books = tuple(books)
+    df = legs[legs["kind"].isin(kinds) & legs["book"].isin(books)]
+    trusted = df[df["trusted"].fillna(False).astype(bool)] if "trusted" in df else df
+    rows = []
+    for (sport, gid, sel), g in trusted.groupby(["sport", "game_id", "selection"]):
+        by_book = {r.book: r for r in g.itertuples()}
+        if not all(b in by_book for b in books):
+            continue
+        r0 = by_book[books[0]]
+        p = float(r0.p_use)
+        if p < _min_for(min_p, r0.kind):
+            continue
+        best = max(float(by_book[b].price) for b in books)
+        rows.append({"sport": sport, "selection": sel, "home": r0.home, "away": r0.away, "kind": r0.kind,
+                     "p_use": p, "price": best, "value": p * best - 1, "fair_price": 1 / p})
+    rows.sort(key=lambda r: -r["value"])
+    return {"legs": int(len(legs)), "at_books": int(df.groupby(["sport", "game_id", "selection"]).ngroups),
+            "trusted": int(trusted.groupby(["sport", "game_id", "selection"]).ngroups),
+            "at_min_chance": len(rows), "positive_value": sum(r["value"] >= 0 for r in rows),
+            "closest": [{**r, "american": decimal_to_american(r["price"]),
+                         "fair_american": decimal_to_american(r["fair_price"])} for r in rows[:n]]}
+
+
 def _pareto(cands: list[dict]) -> list[dict]:
     """Drop legs another leg in the same game beats on chance AND on (worst-book) price."""
     keep = []
@@ -98,7 +126,8 @@ def build(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float | dict = MI
     books = tuple(books)
     q = qualifying(legs, books, kinds, min_p, value_tol, exclude, locks)
     if q.empty:
-        return {"qualifying": 0, "parlays": [], "recommended": None, "reason": "No legs qualify today."}
+        return {"qualifying": 0, "parlays": [], "recommended": None, "reason": "No legs qualify today.",
+                "near": near_misses(legs, books, kinds, min_p)}
     locks = locks or set()
     target = math.log(american_to_decimal(min_payout))
     tb = int(math.ceil(target / STEP))
@@ -157,7 +186,8 @@ def build(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float | dict = MI
     if not parlays:
         reason = (f"Only {n_games} games have a qualifying leg (need {min(sizes)})." if n_games < min(sizes)
                   else f"No {min(sizes)}-{max(sizes)} leg parlay reaches +{min_payout} with qualifying legs.")
-        return {"qualifying": n_games, "parlays": [], "recommended": None, "reason": reason}
+        return {"qualifying": n_games, "parlays": [], "recommended": None, "reason": reason,
+                "near": near_misses(legs, books, kinds, min_p)}
     rec = min(p["size"] for p in parlays)
     for p in parlays:
         p["recommended"] = p["size"] == rec

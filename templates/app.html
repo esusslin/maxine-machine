@@ -451,6 +451,15 @@
         <p class="text-sm font-semibold" x-text="(style==='safest'?'Safest':'Mixed')+' · '+out.qualifying+' games with a qualifying leg'"></p>
         <p class="text-[11px] text-slate-500 mb-2" x-text="style==='safest'?'Every leg 75%+ (NHL: mostly padded puck lines).':'Moneylines from 60%+, spreads 75%+.'"></p>
         <p class="text-[12px] text-slate-500" x-show="!(out.parlays||[]).length" x-text="out.reason"></p>
+        <template x-if="!(out.parlays||[]).length && out.near && out.near.legs">
+          <div class="text-[11px] text-slate-500 mt-1">
+            <p x-text="out.near.legs+' prices → '+out.near.at_books+' lines at the chosen book(s) → '+out.near.trusted+' in proven buckets → '+out.near.at_min_chance+' at the minimum chance → '+out.near.positive_value+' pay more than fair'"></p>
+            <p class="mt-1" x-show="(out.near.closest||[]).length">Closest to qualifying (book price vs fair price):</p>
+            <template x-for="c in (out.near.closest||[])" :key="c.selection">
+              <p x-text="'['+c.sport+'] '+c.selection+' · chance '+pct(c.p_use,0)+' · book '+am(c.american)+' vs fair '+am(c.fair_american)+' · value '+(c.value*100).toFixed(1)+'%'"></p>
+            </template>
+          </div>
+        </template>
         <template x-for="pl in (out.parlays||[])" :key="pl.size">
           <div class="border-t border-slate-800 py-1">
             <button class="w-full text-left flex justify-between text-[13px]" @click="bigOpen[style+pl.size]=!isOpen(style,pl)">
@@ -927,7 +936,7 @@ function algo(){return{
   marketLabel(m){ return {h2h:'Moneyline',totals:'Total',spreads:'Puck line',reg3:'Regulation'}[m]||m },
   am(x){ return x==null?'—':(x>0?'+'+x:''+x) },
   bigView(){ return this.bigCustom || this.big || {} },
-  bigMeta(){ const v=this.bigView(); if(!v.priced_at && !this.big.updated_at) return 'Built with the 2:00 PM run (or Admin → Build Big Parlay).';
+  bigMeta(){ const v=this.bigView(); if(!v.priced_at && !v.nba_priced_at && !this.big.updated_at) return 'Built with the 2:00 PM run (or Admin → Build Big Parlay).';
     const t=x=>new Date(x).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
     return (this.bigCustom?'Your settings':'Default settings (DraftKings, +600)')+' · '+((v.sports||[]).join(' + ')||'no games')
       +(v.priced_at?' · NHL prices '+t(v.priced_at):'')+(v.nba_priced_at?' · NBA prices '+t(v.nba_priced_at):'') },

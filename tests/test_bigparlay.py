@@ -173,3 +173,12 @@ def test_calibration_tables_found_from_any_folder(tmp_path, monkeypatch):
     t = cal.load_all()
     assert t is not None and set(t.sport) == {"NHL", "NBA"}
     assert "calibration_data" in str(cal.table_path("calibration_nba.csv"))
+
+
+def test_near_misses_explain_empty_days():
+    legs = _legs(8)
+    legs["price"] = 1 / legs["p_use"] * 0.97              # every leg priced 3% worse than fair
+    out = bp.build(legs, min_payout=300)
+    assert out["parlays"] == [] and out["near"]["positive_value"] == 0
+    c = out["near"]["closest"][0]
+    assert abs(c["value"] + 0.03) < 1e-9 and c["fair_american"] < c["american"] or c["value"] < 0
