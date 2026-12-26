@@ -182,3 +182,12 @@ def test_near_misses_explain_empty_days():
     assert out["parlays"] == [] and out["near"]["positive_value"] == 0
     c = out["near"]["closest"][0]
     assert abs(c["value"] + 0.03) < 1e-9 and c["fair_american"] < c["american"] or c["value"] < 0
+
+
+def test_nba_within_one_percent_nhl_must_beat_fair():
+    legs = _legs(10)
+    legs["price"] = 1 / legs["p_use"] * 0.995                 # every leg 0.5% worse than fair
+    out = bp.build(legs, min_payout=100, books=("draftkings", "bovada"), sizes=[5])
+    used = {l["sport"] for p in out["parlays"] for l in p["legs"]}
+    assert used == {"NBA"}                                    # NBA allowed within 1%; NHL needs better than fair
+    assert len({c["home"] for c in bp.near_misses(legs)["closest"]}) == len(bp.near_misses(legs)["closest"])

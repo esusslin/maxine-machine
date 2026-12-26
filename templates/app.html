@@ -449,37 +449,39 @@
     <p class="text-sm text-slate-500 card p-4" x-show="bigView().reason" x-text="bigView().reason"></p>
     <template x-for="[style, out] in Object.entries(bigView().styles||{})" :key="style">
       <div class="card p-3">
-        <p class="text-sm font-semibold" x-text="(style==='safest'?'Safest':'Mixed')+' · '+out.qualifying+' games with a qualifying leg'"></p>
-        <p class="text-[11px] text-slate-500 mb-2" x-text="style==='safest'?'Every leg 75%+ (NHL: mostly padded puck lines).':'Moneylines from 60%+, spreads 75%+.'"></p>
-        <p class="text-[12px] text-slate-500" x-show="!(out.parlays||[]).length" x-text="out.reason"></p>
-        <template x-if="!(out.parlays||[]).length && out.near && out.near.legs">
-          <div class="text-[11px] text-slate-500 mt-1">
-            <p x-text="out.near.legs+' prices → '+out.near.at_books+' lines at the chosen book(s) → '+out.near.trusted+' in proven buckets → '+out.near.at_min_chance+' at the minimum chance → '+out.near.positive_value+' pay more than fair'"></p>
-            <p class="mt-1" x-show="(out.near.closest||[]).length">Closest to qualifying (book price vs fair price):</p>
-            <template x-for="c in (out.near.closest||[])" :key="c.selection">
-              <p x-text="'['+c.sport+'] '+c.selection+' · chance '+pct(c.p_use,0)+' · book '+am(c.american)+' vs fair '+am(c.fair_american)+' · value '+(c.value*100).toFixed(1)+'%'"></p>
+        <p class="text-sm font-semibold" x-text="style==='safest'?'Safest':'Mixed'"></p>
+        <p class="text-[11px] text-slate-500 mb-2" x-text="style==='safest'?'Every bet 75%+ to win.':'Moneylines from 60%, spreads 75%+.'"></p>
+        <template x-if="!(out.parlays||[]).length">
+          <div class="text-[12px] text-slate-500">
+            <p x-text="out.reason"></p>
+            <button x-show="out.near && out.near.legs" class="underline text-[11px] mt-1" @click="bigWhy[style]=!bigWhy[style]" x-text="bigWhy[style]?'Hide':'Why no parlay?'"></button>
+            <template x-if="bigWhy[style] && out.near">
+              <div class="text-[11px] mt-1 space-y-0.5">
+                <p x-text="out.near.legs+' prices → '+out.near.at_books+' bets at the chosen book(s) → '+out.near.trusted+' with a proven track record → '+out.near.at_min_chance+' likely enough → '+out.near.positive_value+' priced well enough'"></p>
+                <p class="mt-1" x-show="(out.near.closest||[]).length">Closest bet in each game (book price vs fair price):</p>
+                <template x-for="c in (out.near.closest||[])" :key="c.selection">
+                  <p x-text="'['+c.sport+'] '+c.selection+' · '+pct(c.p_use,0)+' · book '+am(c.american)+' vs fair '+am(c.fair_american)"></p>
+                </template>
+              </div>
             </template>
           </div>
         </template>
         <template x-for="pl in (out.parlays||[])" :key="pl.size">
-          <div class="border-t border-slate-800 py-1">
-            <button class="w-full text-left flex justify-between text-[13px]" @click="bigOpen[style+pl.size]=!isOpen(style,pl)">
-              <span x-text="(pl.recommended?'★ ':'')+pl.size+' legs'"></span>
-              <span class="text-slate-300" x-text="Object.entries(pl.prices).map(([b,x])=>am(x)+' '+bookName(b).slice(0,3)).join(' / ')+' · hit '+pct(pl.p_hit,0)+' · value '+Object.values(pl.ev).map(v=>(v>=0?'+':'')+(v*100).toFixed(0)+'%').join(' / ')"></span>
+          <div class="border-t border-slate-800 py-1.5">
+            <button class="w-full text-left" @click="bigOpen[style+pl.size]=!isOpen(style,pl)">
+              <p class="text-[13px]" x-text="(pl.recommended?'★ ':'')+pl.size+' bets · pays '+Object.entries(pl.prices).map(([b,x])=>am(x)+(Object.keys(pl.prices).length>1?' '+bookName(b).slice(0,3):'')).join(' / ')+' · hits about 1 in '+Math.max(1,Math.round(1/pl.p_hit))"></p>
+              <p class="text-[11px] text-slate-500" x-text="costLine(pl)"></p>
             </button>
             <template x-if="isOpen(style,pl)">
               <div class="mt-1">
-                <template x-for="l in pl.legs" :key="l.game_id">
-                  <div class="py-1 flex justify-between gap-2 items-start">
-                    <div class="text-[12px]">
-                      <span x-text="(l.locked?'🔒 ':'')+'['+l.sport+'] '+l.selection"></span>
-                      <span class="text-slate-500" x-text="' · '+l.away+' @ '+l.home+' '+when(l.start_utc)"></span>
-                      <p class="text-[11px] text-slate-500" x-text="'chance '+pct(l.p_use,0)+' · value '+(l.value>=0?'+':'')+(l.value*100).toFixed(1)+'%'+(l.bucket_n?(' · track record: '+l.bucket_n.toLocaleString()+' graded, '+pct(l.bucket_hit,0)+' hit'):'')"></p>
-                    </div>
-                    <div class="text-right whitespace-nowrap">
-                      <p class="text-[11px] text-slate-400" x-text="Object.entries(l.prices).map(([b,x])=>am(x)).join(' / ')"></p>
-                      <button class="text-[11px] text-slate-400 underline mr-2" @click="toggleLock(l)" x-text="l.locked?'unlock':'lock'"></button>
-                      <button class="text-[11px] text-red-400 underline" @click="removeGame(l)">✕ remove</button>
+                <template x-for="l in pl.legs" :key="l.sport+l.game_id">
+                  <div class="py-1 flex justify-between gap-2 items-center">
+                    <p class="text-[12px]"><span x-text="(l.locked?'🔒 ':'')+l.selection"></span>
+                      <span class="text-slate-500" x-text="' · '+pct(l.p_use,0)+' · '+l.away+' @ '+l.home+' '+when(l.start_utc)"></span></p>
+                    <div class="text-right whitespace-nowrap text-[11px]">
+                      <span class="text-slate-300 mr-2" x-text="Object.entries(l.prices).map(([b,x])=>am(x)+(Object.keys(l.prices).length>1?' '+bookName(b).slice(0,3):'')).join(' / ')"></span>
+                      <button class="text-slate-400 underline mr-2" @click="toggleLock(l)" x-text="l.locked?'unlock':'lock'"></button>
+                      <button class="text-red-400 underline" @click="removeGame(l)">✕</button>
                     </div>
                   </div>
                 </template>
@@ -498,7 +500,7 @@
         <p class="text-slate-500" x-text="r.day+' '+r.style+' '+r.size+' legs '+Object.values(r.prices).map(am).join(' / ')+' hit '+pct(r.p_hit,0)+' → '+(r.result||'open')"></p>
       </template>
     </div>
-    <p class="text-[11px] text-slate-500 pt-1">NHL legs use Maxine's model; NBA legs are market-only: the fair chance comes from Pinnacle's no-margin line (spreads priced along a normal curve, calibrated on 6 seasons), so an NBA leg qualifies only where the book pays more than fair. How it's built: moneylines and spreads / puck lines (alternates included), no totals. A leg qualifies only if its kind of leg has proven its stated chance on 3.5 seasons of graded games (within 2 points), meets the style's minimum chance, and pays more than its chance needs at the chosen book. One leg per game. For each size, the most likely combination that pays at least your payout at every chosen book; ★ = the fewest legs that get there. Remove a game or lock a leg to rebuild. Paper only.</p>
+    <p class="text-[11px] text-slate-500 pt-1">One bet per game: the moneyline, spread or alternate spread most likely to win, then the most likely set of games that pays at least your target. ★ = the fewest bets that get there. Hockey chances come from Maxine's model, and a bet must be priced better than fair. Basketball chances come from the betting market (Pinnacle), and a bet must be priced within 1% of fair. Only kinds of bets with a proven track record are used; no totals. Tap ✕ to drop a game or lock to keep a bet. Paper only.</p>
   </div>
 
   <!-- ============ model ============ -->
@@ -678,7 +680,7 @@ function algo(){return{
   newInv:{name:'',phone:''}, lastInvite:null, members:[], setup:false, setupPhone:'', setupMsg:'',
   resetToken:'', resetValid:false, resetReason:'', forgot:false, forgotId:'', forgotMsg:'',
   profilePhone:'', profileMsg:'', account:false, showGlossary:false,
-  board:{records:[]}, algo:{}, paper:[], paperRec:{}, paperByLine:{}, paperByMarket:{}, showUnproven:false, parlays:{}, ladder:{}, ladderBusy:false, lines:{games:[]}, slip:{}, big:{}, bigCustom:null, bigCfg:{books:'draftkings',min_payout:600,sports:'NHL,NBA'}, bigEx:[], bigLocks:[], bigBusy:false, bigOpen:{}, bigRunMsg:'', myBusy:false, myMsg:'', evaluation:{}, model:{}, status:{}, invites:[], jobMsg:'',
+  board:{records:[]}, algo:{}, paper:[], paperRec:{}, paperByLine:{}, paperByMarket:{}, showUnproven:false, parlays:{}, ladder:{}, ladderBusy:false, lines:{games:[]}, slip:{}, big:{}, bigCustom:null, bigCfg:{books:'draftkings',min_payout:600,sports:'NHL,NBA'}, bigEx:[], bigLocks:[], bigBusy:false, bigOpen:{}, bigRunMsg:'', bigWhy:{}, myBusy:false, myMsg:'', evaluation:{}, model:{}, status:{}, invites:[], jobMsg:'',
 
   tabs(){ const t=[{key:'board',label:'Board'},{key:'picks',label:'Picks'},{key:'parlays',label:'Parlays'},{key:'ladder',label:'Ladder'},{key:'big',label:'Big Parlay'},{key:'model',label:'Model'}];
           if(this.user.role==='admin') t.push({key:'admin',label:'Admin'}); return t },
@@ -936,6 +938,12 @@ function algo(){return{
   },
   marketLabel(m){ return {h2h:'Moneyline',totals:'Total',spreads:'Puck line',reg3:'Regulation'}[m]||m },
   am(x){ return x==null?'—':(x>0?'+'+x:''+x) },
+  costLine(pl){
+    // expected value at the best-paying chosen book, in plain words
+    const ev=Math.max(...Object.values(pl.ev||{0:0})), pc=Math.abs(ev*100);
+    if(pc<0.5) return 'About a fair bet';
+    return ev<0 ? 'Costs about '+pc.toFixed(0)+'% vs. a fair bet' : 'About '+pc.toFixed(0)+'% better than a fair bet';
+  },
   bigView(){ return this.bigCustom || this.big || {} },
   bigMeta(){ const v=this.bigView(); if(!v.priced_at && !v.nba_priced_at && !this.big.updated_at) return 'Built with the 2:00 PM run (or Admin → Build Big Parlay).';
     const t=x=>new Date(x).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
