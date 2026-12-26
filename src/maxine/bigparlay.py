@@ -7,7 +7,7 @@ Rules (docs: nba-model/docs/BIG_PARLAY_PLAN.md):
   1. Markets: moneyline and spread / puck line, including alternate lines (setting KINDS).
   2. A leg qualifies if: its bucket is trusted, p_use >= the minimum for its market (MIN_P, per market),
      it is priced at every chosen book, and its price is no worse than VALUE_TOL below fair for its sport
-     (NHL: must beat fair, the model has an edge; NBA market-only: within 1% of fair),
+     (NHL: must beat fair, the model has an edge; NBA market-only: within 3% of fair),
      value = p_use x price - 1 at the best-paying chosen book.
   3. At most one leg per game (a team's moneyline and alternate spread move together).
   4. For each size 5..12: the parlay with the highest chance to hit (product of p_use) whose price
@@ -30,7 +30,7 @@ STYLES = {
     "safest": {"moneyline": 0.75, "puck line": 0.75, "spread": 0.75},
     "mixed": {"moneyline": 0.60, "puck line": 0.75, "spread": 0.75},
 }
-VALUE_TOL = {"NHL": 0.0, "NBA": 0.01}   # how far below fair a leg may be priced, per sport (0.01 = within 1%)
+VALUE_TOL = {"NHL": 0.0, "NBA": 0.03}   # how far below fair a leg may be priced, per sport (0.03 = within 3%: DraftKings alt-line margin)
 MIN_PAYOUT = 600          # American odds, e.g. +600
 SIZES = range(5, 13)
 STEP = 0.001              # log-price bucket width (~0.1% of payout)
