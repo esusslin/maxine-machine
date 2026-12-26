@@ -6,8 +6,9 @@ Input: candidate legs from any sport (one row per book per line), with
 Rules (docs: nba-model/docs/BIG_PARLAY_PLAN.md):
   1. Markets: moneyline and spread / puck line, including alternate lines (setting KINDS).
   2. A leg qualifies if: its bucket is trusted, p_use >= the minimum for its market (MIN_P, per market),
-     it is priced at every chosen book, and its price is no worse than VALUE_TOL below fair for its sport
-     (NHL: must beat fair, the model has an edge; NBA market-only: within 3% of fair),
+     it is priced at every chosen book, and (NHL, like the Parlays tab) Maxine's model rates it at least as
+     likely as the market does. No price gate by default (VALUE_TOL): every game takes part, like the Parlays
+     tab and the Ladder; each parlay reports its value (cost vs. a fair bet) instead.
      value = p_use x price - 1 at the best-paying chosen book.
   3. At most one leg per game (a team's moneyline and alternate spread move together).
   4. For each size 5..12: the parlay with the highest chance to hit (product of p_use) whose price
@@ -30,7 +31,8 @@ STYLES = {
     "safest": {"moneyline": 0.75, "puck line": 0.75, "spread": 0.75},
     "mixed": {"moneyline": 0.60, "puck line": 0.75, "spread": 0.75},
 }
-VALUE_TOL = {"NHL": 0.0, "NBA": 0.03}   # how far below fair a leg may be priced, per sport (0.03 = within 3%: DraftKings alt-line margin)
+VALUE_TOL = {"NHL": None, "NBA": None}  # optional price gate per sport (None = none; 0.0 = must beat fair)
+MODEL_GATE = ("NHL",)                    # like the Parlays tab: the model must rate the leg >= the market
 MIN_PAYOUT = 600          # American odds, e.g. +600
 SIZES = range(5, 13)
 STEP = 0.001              # log-price bucket width (~0.1% of payout)
@@ -44,8 +46,10 @@ def decimal_to_american(d: float) -> int:
     return round((d - 1) * 100) if d >= 2 else round(-100 / (d - 1))
 
 
-def _tol_for(value_tol, sport: str) -> float:
-    return float(value_tol.get(sport, 0.0)) if isinstance(value_tol, dict) else float(value_tol)
+def _tol_for(value_tol, sport: str):
+    """None = no price gate for this sport."""
+    t = value_tol.get(sport) if isinstance(value_tol, dict) else value_tol
+    return None if t is None else float(t)
 
 
 def _min_for(min_p, kind: str) -> float:
@@ -77,7 +81,11 @@ def qualifying(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float | dict
         prices = tuple(float(by_book[b].price) for b in books)
         p = float(r0.p_use)
         value = p * max(prices) - 1
-        if (sport, gid, sel) not in locks and (p < _min_for(min_p, r0.kind) or value < -_tol_for(value_tol, sport)):
+        tol = _tol_for(value_tol, sport)
+        pm, pk = getattr(r0, "p_model", None), getattr(r0, "p_market", None)
+        model_ok = (sport not in MODEL_GATE or pm is None or pk is None or pm != pm or pk != pk or pm >= pk)
+        if (sport, gid, sel) not in locks and (p < _min_for(min_p, r0.kind) or not model_ok
+                                               or (tol is not None and value < -tol)):
             continue                                   # a locked leg is kept whatever its chance or value
         rows.append({"sport": sport, "game_id": gid, "selection": sel, "home": r0.home, "away": r0.away,
                      "start_utc": r0.start_utc, "kind": r0.kind, "line": float(r0.line), "p_use": p,
@@ -117,7 +125,8 @@ def near_misses(legs: pd.DataFrame, books=BOOKS, kinds=KINDS, min_p: float | dic
     return {"legs": int(len(legs)), "at_books": int(df.groupby(["sport", "game_id", "selection"]).ngroups),
             "trusted": int(trusted.groupby(["sport", "game_id", "selection"]).ngroups),
             "at_min_chance": len(rows),
-            "positive_value": sum(r["value"] >= -_tol_for(value_tol, r["sport"]) for r in rows),
+            "positive_value": sum(_tol_for(value_tol, r["sport"]) is None or r["value"] >= -_tol_for(value_tol, r["sport"])
+                                  for r in rows),
             "closest": [{**r, "american": decimal_to_american(r["price"]),
                          "fair_american": decimal_to_american(r["fair_price"])} for r in best_per_game[:n]]}
 
