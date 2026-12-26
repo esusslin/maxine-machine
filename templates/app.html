@@ -441,9 +441,10 @@
           <input type="number" step="50" min="100" x-model.number="bigCfg.min_payout" @change="customBig()"
                  class="w-20 px-2 py-1 rounded bg-slate-800 border border-slate-700"></label>
         <button x-show="bigEx.length||bigLocks.length||bigCustom" @click="resetBig()" class="px-2 py-1 rounded border border-slate-600">Reset</button>
-        <button x-show="user.role==='admin'" @click="runJob('bigparlay')" class="px-2 py-1 rounded border border-slate-600">Rebuild (Admin)</button>
+        <button x-show="user.role==='admin'" @click="rebuildBig()" :disabled="bigBusy" class="px-2 py-1 rounded border border-slate-600 disabled:opacity-40"
+                x-text="bigBusy ? 'Building…' : 'Rebuild (Admin)'"></button>
       </div>
-      <p class="text-[11px] text-slate-500" x-show="bigBusy">Building…</p>
+      <p class="text-[11px]" :class="bigRunMsg.startsWith('Failed')?'text-red-400':'text-slate-400'" x-show="bigRunMsg" x-text="bigRunMsg"></p>
     </div>
     <p class="text-sm text-slate-500 card p-4" x-show="bigView().reason" x-text="bigView().reason"></p>
     <template x-for="[style, out] in Object.entries(bigView().styles||{})" :key="style">
@@ -677,7 +678,7 @@ function algo(){return{
   newInv:{name:'',phone:''}, lastInvite:null, members:[], setup:false, setupPhone:'', setupMsg:'',
   resetToken:'', resetValid:false, resetReason:'', forgot:false, forgotId:'', forgotMsg:'',
   profilePhone:'', profileMsg:'', account:false, showGlossary:false,
-  board:{records:[]}, algo:{}, paper:[], paperRec:{}, paperByLine:{}, paperByMarket:{}, showUnproven:false, parlays:{}, ladder:{}, ladderBusy:false, lines:{games:[]}, slip:{}, big:{}, bigCustom:null, bigCfg:{books:'draftkings',min_payout:600,sports:'NHL,NBA'}, bigEx:[], bigLocks:[], bigBusy:false, bigOpen:{}, myBusy:false, myMsg:'', evaluation:{}, model:{}, status:{}, invites:[], jobMsg:'',
+  board:{records:[]}, algo:{}, paper:[], paperRec:{}, paperByLine:{}, paperByMarket:{}, showUnproven:false, parlays:{}, ladder:{}, ladderBusy:false, lines:{games:[]}, slip:{}, big:{}, bigCustom:null, bigCfg:{books:'draftkings',min_payout:600,sports:'NHL,NBA'}, bigEx:[], bigLocks:[], bigBusy:false, bigOpen:{}, bigRunMsg:'', myBusy:false, myMsg:'', evaluation:{}, model:{}, status:{}, invites:[], jobMsg:'',
 
   tabs(){ const t=[{key:'board',label:'Board'},{key:'picks',label:'Picks'},{key:'parlays',label:'Parlays'},{key:'ladder',label:'Ladder'},{key:'big',label:'Big Parlay'},{key:'model',label:'Model'}];
           if(this.user.role==='admin') t.push({key:'admin',label:'Admin'}); return t },
@@ -947,6 +948,34 @@ function algo(){return{
       books:this.bigCfg.books.split(','), sports:this.bigCfg.sports.split(','), min_payout:this.bigCfg.min_payout, exclude:this.bigEx, locks:this.bigLocks})});
     const d=await r.json(); this.bigBusy=false;
     this.bigCustom = r.ok ? d : {styles:{}, reason:d.detail||'build failed'};
+  },
+  async rebuildBig(){
+    // queue the job, then poll until a new build lands; show what that run did (or why it failed)
+    this.bigBusy=true; this.bigRunMsg='Queued: pulling NBA odds and building…';
+    const before=this.big.updated_at, clicked=Date.now()-5000;
+    const r=await fetch('/api/admin/run/bigparlay',{method:'POST',headers:this.hdr()});
+    if(!r.ok){ const d=await r.json().catch(()=>({})); this.bigBusy=false; this.bigRunMsg='Failed to queue: '+(d.detail||r.status); return }
+    let landed=false;
+    for(let i=0;i<45;i++){                         // up to ~90 s
+      await new Promise(res=>setTimeout(res,2000));
+      const d=await this.get('/api/bigparlay');
+      if(d.updated_at && d.updated_at!==before){ this.big=d; landed=true; break }
+      const st=await this.get('/api/admin/status');
+      const last=(st.runs||[]).find(x=>x.job_name==='big_parlay');
+      if(last && last.status!=='success' && new Date(last.started_at).getTime()>=clicked){ this.bigBusy=false; this.bigRunMsg='Failed: '+(last.error||'unknown error'); return }
+    }
+    this.bigBusy=false;
+    if(!landed){ this.bigRunMsg='Still running after 90 s: check Admin → Status.'; return }
+    this.bigCustom=null; this.bigEx=[]; this.bigLocks=[];
+    const st=await this.get('/api/admin/status');
+    const last=(st.runs||[]).find(x=>x.job_name==='big_parlay');
+    let note={}; try{ note=JSON.parse(last?.note||'{}') }catch(e){}
+    const n=note.nba||{}, styles=this.big.styles||{};
+    const parts=Object.entries(styles).map(([k,v])=>(k==='safest'?'Safest':'Mixed')+' '+(v.parlays||[]).length+' parlay'+((v.parlays||[]).length===1?'':'s'));
+    this.bigRunMsg='Built '+this.ago(this.big.updated_at)+' · '+((this.big.sports||[]).join(' + ')||'no games')
+      +(n.games!==undefined?' · NBA: '+n.games+' games, '+n.legs+' legs':'')+(n.error?' · NBA odds failed: '+n.error:'')
+      +(parts.length?' · '+parts.join(', '):'')+(note.recorded?' · recorded today\'s ★':'');
+    if(this.bigCfg.books!=='draftkings'||this.bigCfg.sports!=='NHL,NBA'||this.bigCfg.min_payout!=600) this.customBig();
   },
   removeGame(l){ this.bigEx=[...this.bigEx,[l.sport,l.game_id]]; this.bigLocks=this.bigLocks.filter(x=>!(x[0]===l.sport&&x[1]===l.game_id)); this.customBig() },
   toggleLock(l){ const k=[l.sport,l.game_id,l.selection];
