@@ -5,11 +5,11 @@ description = "Daily hockey game prediction engine: NHL, AHL, ECHL, NCAA"
 requires-python = ">=3.10"
 dependencies = [
   "httpx>=0.27",
-  "duckdb>=1.0",
+  "duckdb>=1.0,<2",
   "python-dotenv>=1.0",
   "beautifulsoup4>=4.12",
   "pyarrow>=15",
-  "pandas>=2.0",
+  "pandas>=2.0,<3",
   "scikit-learn>=1.3",
   "scipy>=1.10",
   # serving plane (Railway): API, scheduler, auth copied from the-algo
